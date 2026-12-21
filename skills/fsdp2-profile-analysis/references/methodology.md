@@ -1,0 +1,38 @@
+# 统计方法与采集陷阱
+
+## 输入能力与时间轴
+
+| 输入 | 使用方法 | 能力边界 |
+|---|---|---|
+| `ascend_pytorch_profiler_*.db` | 只读 SQLite。支持直接选择导出目录，或递归查找。`STEP_TIME` 支持 stepId、step、id | 精确子窗口要求单设备官方轨道。没有 `kernel_details.csv` 时仍可统计三轨 |
+| `kernel_details.csv` | 可选。Name、Start Time(us)、Duration(us) | 仅用于热点。AICPU 调度跨度不能额外并入 HCCL |
+| `step_trace_time.csv` | 放在导出目录，原生单位 µs。跨卡或跨轮优先选择 `rank_N/ASCEND_PROFILER_OUTPUT/` | 只能选择完整 Step。Rank 从路径或 DB 文件后缀读取，不能用 Device_id 代替 |
+| `rank_timing.csv` | `python3 "$S/scripts/analyze_profile.py" "$RUN" --cluster --step 7 --rank-timing "$RUN/rank_timing.csv"` | 归档格式用秒，列为 `rank,step,stage_s,computing_s,communication_not_overlapped_s,free_s`，需满足 Stage 与三轨一致 |
+| 单 Rank 的 Chrome Trace | `traceEvents` 或事件数组，`.json` 或 `.json.gz`。只读完整 X 事件和轨道元数据 | `ts` 和 `dur` 按微秒。可指定 `--start-us` 和 `--end-us` 绝对时间。默认只读 FSDP2 标记。二进制 pftrace、nsys-rep、原生 CUDA 内核时间分解不在支持范围 |
+| 已分段归档 | `python3 "$S/scripts/replay_stages.py" "$STAGES" "$COMM" > "$OUT/replay.json"` | 校验输入的微步和互斥桶，不重新推断原始事件 |
+
+`--step` 选完整回调范围。`--start` 与 `--end` 指定相对秒数，两种选择不能混用。`--scope` 是使用者提供的范围说明，不负责识别稳态。不要用首个 kernel 推算时间零点。`--inspect` 只检查 DB 与 CSV 目录，独立 trace 直接使用其读取脚本。
+
+### 分母与校验
+
+- DB 通过 `ENUM_OVERLAP_ANALYSIS_TYPE` 解码 `OVERLAP_ANALYSIS`。以整数 ns 在半开区间 [start, end) 上裁切并合并。三轨必须互斥、非空合计且没有内部缺口。额外检查 `Computing ∪ Communication = Computing ∪ 未掩盖通信` 的区间集合，时长相等还不够。
+- 占比的分母是 Computing、Communication(Not Overlapped)、Free 三轨时长之和。Computing 包含重叠。`Overlapped = Communication − Communication(Not Overlapped)`，不能再相加。首尾缺口单列，不能擅自改名为 Preparing 或 Free。无有效三轨时停止。
+- 有同一设备、同步号 CSV 时，逐个复核选区涉及的完整 Step 的计算、未掩盖通信、Free、通信与重叠。每项容差 1 µs。只有所有可用字段与按事件起点归步的计算吻合时才接受该替代口径，并记录 `by_event_start`。其他矛盾报错。`partial` 是部分复核，`unavailable` 是无可核验行。完整汇总绝不按比例推算子窗口。
+- 只有确认同一采集、同一设备且进程或线程元数据明确标记为 `Overlap Analysis` 时才使用 `--overlap-pid`。此时只解析 Computing、Communication、Communication(Not Overlapped)、Free。Trace 无枚举表，缺少上述任一类别时拒绝计算占比。按事件流式解析，只保留相关标记和指定轨道。单条事件或单个顶层附加字段上限为 32 × 1024² 个字符。Host PID、设备 PID、Rank 不通用。无指定区间时，使用所选官方轨道的包络，只有 Host 时使用已识别标记的包络。
+- 未掩盖通信低于 10% 为低，10% 至 20% 含边界为中间区间，超过 20% 需关注。Free 达到 3% 需关注。阈值只用于筛查，按未舍入值判断。计算占比不评分，不等于 MFU。
+
+### 微步与 Host
+
+每个 STEP_TIME 内按时间排序。以 `Forward#` 或 `CheckpointFunction` 为前向线索，以 `autograd::engine::evaluate_function:` 为反向线索。落在反向标记内的前向线索视为重计算。首个微步从 Step 起点开始，后续从前次反向末尾或优化器调用后开始，止于本次反向末尾。仅保留完整标记对。该方法可能包含等待，缺标、流水交错和异步跨界时要用日志复核，不能自动宣称微步数等于累积步数。
+
+`Optimizer.step` 仅表示核心更新调用。微步之外还可能有裁剪、归一化、通信收尾和同步。Host 的累计时间与同类并集分别展示，不能与设备时间或其他嵌套调用相加。
+
+### 多卡与对照
+
+- 同轮同一步至少两个 Rank。按 Stage 比较，各分项独立展示。原生导出按 `Stage + Bubble ≈ 三轨合计` 复核，容差 3 µs。无 Bubble 列时要求 Stage 与三轨一致，不展示虚构的 Bubble。不同版本定义不一致需先确认，不能强改时间。
+- 候选阈值为 2 ms、Stage 中位数的 5%、`3 × 1.4826 × MAD` 三者最大值，少于四卡不使用最后一项。MAD 为相对中位数的绝对偏差的中位数。严格超出才标候选。相同 Stage 下也可以有不同等待结构。
+- `step_summary.py` 对给定步号集合计算中位数、MAD、最近秩 P95。每步权重相等。A/B 差值按同一步 B 减 A，再取差值的中位数。占比差使用百分点。拒绝重复和缺失步号。样本很少时 P95 接近最大值，不能外推到训练全程。相同步号无法自动证明负载一致。
+
+### 回放格式
+
+`STAGES` 是 JSONL，恰有一行含 `cycles` 列表。每项有 `index`（从 1 开始）、`start_s`、`backward_start_s`、`end_s`、`duration_s`，以及 `forward_metrics` 和 `backward_metrics`，内含 `COMPUTE`、`COMM_NOT_OVERLAP_COMP`、`FREE` 秒数。各段从零开始连续。`COMM` 是 JSON，包含 `cycles`（每项为 `index` 和 `partition`）、全窗 `partition`、`official_uncovered_s`、`window_end_s`。分桶键为 `group/op`，并发用 ` & ` 连接，未匹配用 `UNASSIGNED`。校验编号、边界、分项及汇总守恒。

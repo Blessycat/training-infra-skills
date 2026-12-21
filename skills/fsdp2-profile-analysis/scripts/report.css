@@ -1,0 +1,37 @@
+#ROOT {
+  --viz-series-1:#167c77; --viz-series-2:#d68b22; --viz-series-3:#b44c60;
+  --blue:#225f9a; --green:#137557; --red:#af3652; --orange:#9d5712;
+  --line:#d7e0e7; --muted:#e9eff3; --surface:#f5f8fa; --secondary:#526274;
+  font:15px/1.55 system-ui,sans-serif; font-variant-numeric:tabular-nums;
+  max-width:1120px; margin:0 auto; padding:clamp(10px,3vw,32px);
+  display:grid; grid-template-columns:minmax(0,1fr); gap:16px; overflow-wrap:anywhere;
+}
+#ROOT h2, #ROOT h3, #ROOT p {margin:0; line-height:1.45}
+#ROOT h2 {font-size:1.55em; letter-spacing:-.02em}
+#ROOT h3 {font-size:1.1em}
+#ROOT .text-small {font-size:.9em; color:var(--secondary)}
+#ROOT .viz-grid {display:grid; grid-template-columns:repeat(auto-fit,minmax(min(220px,100%),1fr)); gap:12px}
+#ROOT .card {background:var(--surface); border:1px solid var(--line); border-radius:14px; padding:16px}
+#ROOT .viz-stat-value {font-size:2em; font-weight:680}
+#ROOT .table-responsive {min-width:0; overflow:auto; border:1px solid var(--line); border-radius:10px}
+#ROOT table {width:100%; border-collapse:collapse; font-size:.93em}
+#ROOT td, #ROOT th {padding:9px 12px; text-align:left; vertical-align:top; min-width:4.2em; max-width:38em}
+#ROOT th {background:var(--surface); white-space:nowrap; font-weight:600}
+#ROOT td {border-top:1px solid var(--line)}
+#ROOT details {min-width:0}
+#ROOT summary {cursor:pointer; font-weight:600; padding:.5em 0; color:var(--blue)}
+#ROOT .section-content {display:grid; gap:8px; grid-template-columns:minmax(0,1fr); min-width:0}
+#ROOT details .section-content {margin:16px 0}
+#ROOT .text-end {text-align:right}
+#ROOT .allocation {display:flex; height:20px; width:100%; overflow:hidden; background:var(--muted); border-radius:8px}
+#ROOT .allocation-segment {height:100%; flex-shrink:0}
+#ROOT .breakdown {display:grid; grid-template-columns:4.5em minmax(0,1fr) 6em; align-items:center; gap:.6em}
+#ROOT .breakdown .allocation {height:.85em}
+#ROOT .legend {display:flex; flex-wrap:wrap; gap:12px}
+#ROOT .legend-item {display:inline-flex; align-items:center; gap:5px}
+#ROOT .swatch {display:inline-block; width:10px; height:10px; flex-shrink:0}
+#ROOT .status-dot {display:inline-block; width:8px; height:8px; border-radius:50%; margin-inline-end:5px}
+@media(prefers-color-scheme:dark) {
+  #ROOT {--surface:#1b2834; --line:#364653; --secondary:#afbecc; --muted:#2e3d49;
+    --blue:#85c2ff; --green:#77dfbe; --red:#ff95a5; --orange:#ffc879}
+}
