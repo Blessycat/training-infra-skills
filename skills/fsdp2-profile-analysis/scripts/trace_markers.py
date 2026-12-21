@@ -11,7 +11,7 @@ from collections import defaultdict
 from decimal import InvalidOperation
 from pathlib import Path
 
-from fsdp_profile import fsdp
+from fsdp_profile import fsdp, kineto
 from fsdp_profile.timeline import ns, official_partition
 from fsdp_profile.trace_stream import Reader
 
@@ -45,7 +45,8 @@ def trace_report(events, pid=None, step=None, overlap_pid=None, start_us=None, e
     official_processes = set()
     official_threads = set()
     device_events = []
-    for e in events:
+    collector = kineto.LaunchLinks()
+    for index, e in enumerate(events):
         name = e.get("name", "")
         if e.get("ph") == "M" and e.get("args", {}).get("name") == "Overlap Analysis":
             if name == "process_name":
@@ -54,6 +55,7 @@ def trace_report(events, pid=None, step=None, overlap_pid=None, start_us=None, e
                 official_threads.add((str(e["pid"]), str(e["tid"])))
         if e.get("ph") != "X" or not isinstance(name, str):
             continue
+        collector.observe(index, e, interval)
         if overlap_pid is not None and str(e.get("pid")) == str(overlap_pid) and name in TRACKS:
             device_events.append((str(e.get("tid")), name, interval(e)))
         if not name.startswith(("FSDP::", "ProfilerStep#")):
@@ -116,6 +118,8 @@ def trace_report(events, pid=None, step=None, overlap_pid=None, start_us=None, e
         ),
         fsdp2=dict(host_markers=summary),
     )
+    if collector.kernels:
+        data["fsdp2"]["kineto_links"] = collector.report(host_pid, markers, start, end)
     if tracks:
         metrics, _ = official_partition(tracks, start, end)
         metrics["source"] = "trace:Overlap Analysis"

@@ -50,3 +50,35 @@ class NcclSweepTests(unittest.TestCase):
         a["args"] = ["all_gather_perf"]
         p.write_text(json.dumps(a))
         self.invoke(EXAMPLE / "before.json", p, code=2)
+
+    def test_stdout(self):
+        log = self.tmp / "measure.log"
+        log.write_text("# Collective test starting: ./build/all_reduce_perf\n"
+                       "# nThread 1 nGpus 8 warmup iters: 5 iters: 20 agg iters: 1 validation: 1 graph: 0\n"
+                       "# size count type redop root time algbw busbw #wrong time algbw busbw #wrong\n"
+                       "# (B) (elements) (us) (GB/s) (GB/s) (us) (GB/s) (GB/s)\n"
+                       "4096 1024 float sum -1 15.0 0.3 0.5 0 13.0 0.4 0.55 N/A\n"
+                       "# Out of bounds values : 0 OK\n")
+        data = self.invoke(log)
+        self.assertEqual(len(data["rows"]), 2)
+        self.assertEqual(data["config"]["iterations"], 20)
+        self.assertEqual({row["status"] for row in data["rows"]}, {"unchecked", "valid"})
+        other = self.tmp / "after.log"
+        other.write_text(log.read_text().replace("0.5 0", "0.25 0"))
+        pairs = self.invoke(log, other)["pairs"]
+        self.assertEqual(pairs[1]["bus_change_pct"], -50)
+        self.assertIsNone(pairs[0]["bus_change_pct"])
+        other.write_text(log.read_text().replace("validation: 1", "validation: 0"))
+        self.assertTrue(all(r["bus_change_pct"] is None for r in self.invoke(log, other)["pairs"]))
+
+    def test_legacy_stdout(self):
+        log = self.tmp / "test.out"
+        log.write_text("# size count type redop root time algbw busbw #wrong i_min i_max i_p99 i_cv% "
+                       "time algbw busbw #wrong i_min i_max i_p99 i_cv%\n"
+                       "4096 1024 float sum -1 15 4 5 1 10 14 14 2 13 5 6 0 10 14 14 2\n")
+        self.invoke(log, log, code=2)
+        report = self.invoke(log, log, "--program", "all_gather_perf")
+        self.assertEqual(report["pairs"][0]["before"]["us"], 13)
+        self.assertIsNone(report["pairs"][1]["bus_change_pct"])
+        log.write_text(log.read_text().replace("time", "cputime"))
+        self.invoke(log, code=2)

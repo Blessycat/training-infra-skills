@@ -36,7 +36,7 @@ class Library(unittest.TestCase):
         self.assertEqual(installed, set(toolbox.NATIVE))
         for entry in entries:
             self.assertIn(entry["domain"], toolbox.INDEX["domains"])
-            self.assertEqual(set(entry), {"name", "domain", "title", "kind", "demo"})
+            self.assertEqual(set(entry), {"name", "domain", "title", "kind", "entry", "demo"})
         external = toolbox.INDEX["external"]
         self.assertEqual(len(external), len({v["name"] for v in external}))
         self.assertFalse(installed & {v["name"] for v in external})
@@ -57,13 +57,13 @@ class Library(unittest.TestCase):
 
     def test_domain_is_explicit_and_no_overwrites(self):
         dest = self.cwd / "private tools"
-        args = ["install", "--domain", "data", "--dest", dest, "--grouped"]
+        args = ["install", "--domain", "correctness", "--dest", dest, "--grouped"]
         self.assertIn("预览", self.box(*args))
         self.assertFalse(dest.exists())
         self.box(*args, "--apply")
-        names = {s["name"] for s in toolbox.NATIVE.values() if s["domain"] == "data"}
-        self.assertEqual({p.parent.name for p in dest.glob("data/*/SKILL.md")}, names)
-        protected = dest / "data/training-packing-check/SKILL.md"
+        names = {s["name"] for s in toolbox.NATIVE.values() if s["domain"] == "correctness"}
+        self.assertEqual({p.parent.name for p in dest.glob("correctness/*/SKILL.md")}, names)
+        protected = dest / "correctness/training-numerics-debug/SKILL.md"
         protected.write_text("my version")
         self.box(*args, "--apply", code=2)
         self.assertEqual(protected.read_text(), "my version")
@@ -72,15 +72,15 @@ class Library(unittest.TestCase):
 
     def test_flat_and_rejected_targets(self):
         dest = self.cwd / "tools"
-        self.box("install", "training-loss-spike", "--dest", dest, "--apply")
-        self.assertTrue((dest / "training-loss-spike/SKILL.md").is_file())
+        self.box("install", "training-numerics-debug", "--dest", dest, "--apply")
+        self.assertTrue((dest / "training-numerics-debug/SKILL.md").is_file())
         self.box("install", "--all", "--dest", SKILLS, code=2)
-        self.box("install", "../training-loss-spike", "--dest", dest, code=2)
+        self.box("install", "../training-numerics-debug", "--dest", dest, code=2)
         self.box("install", "ascend-cluster-compare", "--dest", dest, code=2)
         self.box("install", "--all", "--domain", "launch", "--dest", dest, code=2)
-        (dest / "data").symlink_to(self.cwd, target_is_directory=True)
-        self.box("install", "--domain", "data", "--grouped", "--dest", dest, "--apply", code=2)
-        self.assertFalse((self.cwd / "training-packing-check").exists())
+        (dest / "correctness").symlink_to(self.cwd, target_is_directory=True)
+        self.box("install", "--domain", "correctness", "--grouped", "--dest", dest, "--apply", code=2)
+        self.assertFalse((self.cwd / "training-numerics-debug").exists())
 
     def test_direct_commands_and_domain_filter(self):
         for domain in toolbox.INDEX["domains"]:
@@ -121,7 +121,7 @@ class Library(unittest.TestCase):
 
     def test_comparison_report_feeds_spikes(self):
         a = SKILLS / "training-run-compare"
-        b = SKILLS / "training-loss-spike"
+        b = SKILLS / "training-numerics-debug"
         examples = a / "examples"
         candidate = self.cwd / "candidate.txt"
         candidate.write_text((examples / "candidate.txt").read_text().replace("1.81", "9.81"))
@@ -153,8 +153,35 @@ class Library(unittest.TestCase):
 
     def test_standalone_reader_tracks_the_reference_implementation(self):
         source = SKILLS / "fsdp2-profile-analysis/scripts/fsdp_profile/trace_stream.py"
-        for name in ("training-input-stalls", "training-kernel-hotspots"):
+        for name in ("training-step-analysis", "training-rank-skew"):
             self.assertEqual((SKILLS / name / "scripts/trace_stream.py").read_bytes(), source.read_bytes())
+
+    def test_native_log_reader_is_identical_in_installed_skills(self):
+        reference = (SKILLS / "training-preflight/scripts/native_logs.py").read_bytes()
+        copies = list(SKILLS.glob("*/scripts/native_logs.py"))
+        self.assertEqual(len(copies), 7)
+        for path in copies:
+            self.assertEqual(reference, path.read_bytes(), str(path))
+
+    def test_plain_data_readers(self):
+        copies = list(SKILLS.glob("*/scripts/plain_data.py"))
+        self.assertEqual(len(copies), 2)
+        self.assertEqual(copies[0].read_bytes(), copies[1].read_bytes())
+
+    def test_typed_state_digests_are_identical(self):
+        copies = list(SKILLS.glob("*/scripts/state_digest.py"))
+        self.assertEqual(len(copies), 2)
+        self.assertEqual(copies[0].read_bytes(), copies[1].read_bytes())
+
+    def test_all_entrypoints(self):
+        self.assertEqual(len(toolbox.NATIVE), 11)
+        self.assertEqual(set(toolbox.NATIVE), {p.name for p in SKILLS.iterdir() if p.is_dir()})
+        for name, item in toolbox.NATIVE.items():
+            with self.subTest(skill=name):
+                self.assertIn("usage:", self.box("run", name, "--help"))
+                folder = shutil.copytree(SKILLS / name, self.cwd / name)
+                self.assertIn("usage:", self.call(folder / item["entry"], "--help"))
+        self.box("run", "../x", code=2)
 
     def test_catalog_covers_every_registered_entry(self):
         index = (SKILLS / "README.md").read_text(encoding="utf-8")

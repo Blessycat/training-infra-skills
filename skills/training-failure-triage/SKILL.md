@@ -1,33 +1,18 @@
 ---
 name: training-failure-triage
-description: 读多份 Rank 日志，还原显存耗尽、进程退出和通信超时的先后顺序。用于多机作业中断、NCCL 或 HCCL 超时后的第一轮排查。
+description: 从作业目录、torchrun 日志、Slurm 合并输出、error.json 和 PyTorch Flight Recorder 定位训练中断、OOM、进程退出与 NCCL 或 HCCL 超时。
 ---
 
-# 多进程训练故障排查
+# 训练故障排查
 
-同一作业尝试里几十个进程一起退出时，先保留现场，按 Rank 找出各自第一条异常。只读日志，不触发重启或节点隔离。
+只读同一次作业的日志，保留原文件、作业号、重试编号和时间基准。`S` 为本 Skill 目录。
 
-## 直接试用
-
-在仓库根目录运行。单独安装时，把 `S` 换成该 Skill 的目录。示例只使用合成数据。
-
-```bash
-S=skills/training-failure-triage
-python3 "$S/scripts/triage.py" 0="$S/examples/rank0.txt" 1="$S/examples/rank1.txt" --world-size 2 --clocks-aligned
+```text
+python3 "$S/scripts/incident.py" <日志文件或目录> [--attempt <编号>] [--world-size <进程数>] [--flight <转储目录>] [--group <组名>]
 ```
 
-每个参数为 `全局Rank=日志路径`。先按作业和重试拆分。只有确认主机时钟可比并有带时区的 ISO 时间戳时才加 `--clocks-aligned`。附加 `--json` 可看分类和行号。
-
-## 怎么分析
-
-1. 先核实进程总数与日志覆盖，逐个 Rank 查显存、非有限值、数据读取、通信和退出事件。
-2. 把首个可信异常和随后的错误传播分开。比较首行时间与原始记录，检查日志缓冲和时钟偏差。
-3. 有集合通信转储时用 `training-collective-check` 复核同一进程组。恢复后再用 `training-resume-check` 核验更新。
-
-## 交付与限制
-
-列出异常类别、Rank、行号、缺日志的进程和最该保留的现场。缺时间、缺进程、发生并列或本地时间倒退时不排列全局首因。匹配不到特征并不证明作业正常。
-
-先报 OOM 的进程值得查分配情况。只报 watchdog 超时的进程可能在等对端，不能直接判为坏卡。
-
-参考 [NeMo 多进程日志排查](https://github.com/NVIDIA-NeMo/Speech/blob/8e1deee609bf5cbf59f993c51c7d15378ec9d5f9/.claude/skills/debug-training-logs/SKILL.md) · [ascend-npu-snapshot-analyzer](https://github.com/Ascend/msagent/blob/9ffb1c767b3147cd6e4c5525143ee602dd0438e4/skills/profiler/ascend-npu-snapshot-analyzer/SKILL.md)
+1. [故障分析入口](scripts/incident.py)读取合并日志、gzip、分进程日志和 torchrun 生成的 `attempt_N/<local_rank>/error.json`。按文件、Rank 和尝试列出首条可见异常、行号及最近步号。目录中的本地编号不自动转换为全局 Rank。原始行可能含用户数据，报告只保留复核位置。
+2. 按现有进程号核对缺席的 Rank。有跨机时钟同步证据才加 `--clocks-aligned`。缺少时区、出现时钟回退或缺少进程时保留各自的顺序。区别具体异常、外层 Traceback、watchdog 超时和联动退出。先读首个具体错误的上下文，检查其他进程更早的 I/O、设备、数值或 rendezvous 异常。
+3. 有 PyTorch Flight Recorder 时直接加 `--flight`，也可单独运行该参数。支持 JSON 和只含基础数据容器的 pickle。默认读取解压后不超过 1 GiB 的单文件，不加载类和外部对象。先核对可信来源与同一次运行。多进程组默认逐组核对，可用 `--group` 限定目标。无法识别文件名时用[显式 Rank 对照](scripts/collectives.py)传入 `--group <组名> <Rank>=<文件> ...`。
+4. 核对同组序号、操作种类、AllReduce 的输入形状和已记录的数据类型、最后完成序号和未覆盖的成员。`progress` 单列每个进程的排队、开始和完成进度。只有转储里的本地 `pg_id` 唯一时才关联 `pg_status`。各进程的快照时间可能不同，`pending_ranks` 不能当作故障名单。重复序号、合并操作、P2P 和截断的转储不能证明失配。支持的布局见 [PyTorch Flight Recorder](https://github.com/pytorch/pytorch/blob/b42b51a1b38ef2e68d0a444e69f1476b9339e108/torch/csrc/distributed/c10d/FlightRecorderDetail.hpp)。
+5. 输出按证据排序的候选原因、待回查文件和最小复核动作。日志与转储不具备相同进程组及序号证据时分开报告。禁止自动重启、清理日志或隔离节点。`--json` 提供完整明细。仅有独立日志映射时也可用[按 Rank 读取](scripts/triage.py)。

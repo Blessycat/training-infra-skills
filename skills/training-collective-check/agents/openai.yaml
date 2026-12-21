@@ -1,4 +1,0 @@
-interface:
-  display_name: "集合通信序列核对"
-  short_description: "比较 PyTorch Flight Recorder 的多 Rank JSON 导出，按进程组与 collective_se"
-  default_prompt: "用 $training-collective-check 对齐 Flight Recorder 中同一进程组的通信序列。"

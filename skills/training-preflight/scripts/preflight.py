@@ -117,8 +117,8 @@ def check_run(record, result):
         issue(result, "blockers", "peak_gib", "短训显存峰值已超出预算")
 
 
-def inspect(raw, world, evidence=None, toml=False):
-    config = parse(raw, toml)
+def inspect(raw, world, evidence=None, toml=False, *, document=None):
+    config = parse(raw, toml) if document is None else document
     integer(world, "world_size")
     if "world_size" in config and integer(config["world_size"], "world_size") != world:
         raise ValueError("输入卡数与配置的 world_size 冲突")

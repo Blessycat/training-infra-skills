@@ -48,7 +48,15 @@ def analyze(args):
     a, b = read_object(args.continuous), read_object(args.resumed)
     for item in (a, b):
         validate(item)
-    keys = ("world_size", *PROGRESS, *UPDATE)
+    progress_fields, update_fields = PROGRESS, UPDATE
+    if "schema" in a or "schema" in b:
+        if a.get("schema") != "training-resume-check/capture/v1" or a.get("schema") != b.get("schema"):
+            raise ValueError("采集协议不一致")
+        if a.get("mode") != "continuous":
+            raise ValueError("第一份记录需来自连续对照")
+        progress_fields += ("rank", "group_lrs", "data_digest", "scheduler_digest", "scaler_digest")
+        update_fields += ("optimizer_after", "rng_after", "scheduler_after", "scaler_after")
+    keys = ("world_size", *progress_fields, *update_fields)
     missing = [k for k in keys if k not in a or k not in b]
     differences = [k for k in keys if k not in missing and a[k] != b[k]]
     for k in ("loaded", "mode"):
@@ -70,8 +78,8 @@ def analyze(args):
             return "unknown"
         return "match"
 
-    progress = judge(PROGRESS)
-    update = judge((*PROGRESS, *UPDATE))
+    progress = judge(progress_fields)
+    update = judge((*progress_fields, *update_fields))
     words = {"ok": "已确认", "failed": "失败", "match": "记录一致", "different": "不一致",
              "unknown": "缺证据", "different_contract": "不适用严格对照"}
     details = []
@@ -81,6 +89,8 @@ def analyze(args):
         details.append("缺失字段　" + "、".join(missing))
     if incompatible:
         details.append("核实恢复模式与并行规模，不能机械配对同号 Rank。")
+    if any("weights_before" in item and item["weights_before"] == item.get("weights_after") for item in (a, b)):
+        details.append("至少一侧的权重摘要前后相同，调用优化器不能证明参数实际改变")
     return dict(loaded=loaded, progress=progress, update=update, missing=missing, differences=differences,
                 details=details, summary=f"加载 {words[loaded]}，进度 {words[progress]}，下一次更新 {words[update]}。")
 

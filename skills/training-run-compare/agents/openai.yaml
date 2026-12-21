@@ -1,4 +1,4 @@
 interface:
-  display_name: "两轮训练实验对比"
-  short_description: "核对有效工作量与实际执行路径，比较吞吐、卡时、显存和数值差异"
-  default_prompt: "用 $training-run-compare 比较两轮训练的有效吞吐、显存与数值变化。"
+  display_name: "训练实验对比"
+  short_description: "对齐可比更新，比较吞吐、数值、显存和扩展效率"
+  default_prompt: "用 $training-run-compare 对齐可比更新，比较吞吐、数值、显存和扩展效率。"

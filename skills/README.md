@@ -1,59 +1,19 @@
 # Skill 目录
 
-各 Skill 可以单独安装和运行。下表列出分析任务和所需输入。命令行支持通过 `--domain` 按领域列出或安装工具。
+每个目录都可以独立安装。主脚本的 `--help` 列出输入参数。仓库根目录的 `scripts/toolbox.py run` 将剩余参数原样传给主脚本。
 
-## 作业启动与资源 `launch`
+| Skill | 领域 | 主脚本 | 结果 |
+| --- | --- | --- | --- |
+| [training-preflight](training-preflight/SKILL.md) | 启动与权重 `launch` | [project.py](training-preflight/scripts/project.py) | 关联脚本、配方与首批训练日志，核对资源和并行配置。 |
+| [safetensors-checkpoint-audit](safetensors-checkpoint-audit/SKILL.md) | 启动与权重 `launch` | [shards.py](safetensors-checkpoint-audit/scripts/shards.py) | 核对权重索引、分片、张量形状和数据区边界。 |
+| [training-failure-triage](training-failure-triage/SKILL.md) | 故障与续训 `reliability` | [incident.py](training-failure-triage/scripts/incident.py) | 按进程还原异常传播，核实集合通信序列分歧。 |
+| [training-resume-check](training-resume-check/SKILL.md) | 故障与续训 `reliability` | [check.py](training-resume-check/scripts/check.py) | 对照连续训练和恢复分支，定位恢复边界和下一次更新的差异。 |
+| [training-numerics-debug](training-numerics-debug/SKILL.md) | 数值正确性 `correctness` | [debug.py](training-numerics-debug/scripts/debug.py) | 找出首个可见非有限值或尖刺，沿前向、反向和更新定位分歧。 |
+| [training-step-analysis](training-step-analysis/SKILL.md) | 训练性能 `performance` | [analyze.py](training-step-analysis/scripts/analyze.py) | 在同一时间窗分析取数、内核热点与通信重叠。 |
+| [training-rank-skew](training-rank-skew/SKILL.md) | 训练性能 `performance` | [ranks.py](training-rank-skew/scripts/ranks.py) | 找出反复落后的进程，核对计算、等待及专家负载。 |
+| [fsdp2-profile-analysis](fsdp2-profile-analysis/SKILL.md) | 训练性能 `performance` | [analyze_profile.py](fsdp2-profile-analysis/scripts/analyze_profile.py) | 分析逐层通信暴露、预取和梯度同步。 |
+| [training-memory-analysis](training-memory-analysis/SKILL.md) | 训练性能 `performance` | [inspect_memory.py](training-memory-analysis/scripts/inspect_memory.py) | 按设备定位显存分配热点、未释放块和 OOM 现场。 |
+| [training-nccl-sweep](training-nccl-sweep/SKILL.md) | 通信基线 `communication` | [sweep.py](training-nccl-sweep/scripts/sweep.py) | 核验通信正确性并按消息大小对比带宽和延迟。 |
+| [training-run-compare](training-run-compare/SKILL.md) | 实验对比 `experiments` | [experiment.py](training-run-compare/scripts/experiment.py) | 对齐可比更新，比较吞吐、数值、显存和扩展效率。 |
 
-| Skill | 分析任务 | 输入 |
-| --- | --- | --- |
-| [training-preflight](training-preflight/SKILL.md) | 核对训练配置、全局批量与梯度累积，列出短训待验证项。 | 生效配置与进程数，可附实际更新记录 |
-| [training-launch-audit](training-launch-audit/SKILL.md) | 核对 Slurm 资源请求与 torchrun 启动的进程数。 | 含 srun 与 torchrun 的 Slurm 脚本 |
-| [training-checkpoint-audit](training-checkpoint-audit/SKILL.md) | 校验 safetensors 权重索引、文件头与分片完整性。 | safetensors 索引和同目录下的分片 |
-| [training-startup-timeline](training-startup-timeline/SKILL.md) | 拆分排队时间、作业启动时间与首次更新前的资源占用。 | sacct -P，可追加首批和首次更新的时间 |
-
-## 训练数据 `data`
-
-| Skill | 分析任务 | 输入 |
-| --- | --- | --- |
-| [training-packing-check](training-packing-check/SKILL.md) | 按序列打包边界检查跨文档预测、标签移位和填充区域。 | 明确采用独立文档边界的因果语言模型输入、标签和 cu_seqlens |
-| [training-rl-rollout-audit](training-rl-rollout-audit/SKILL.md) | 核对 RL 轨迹的生成、消费次数和策略版本差异。 | 带轨迹 ID、组和策略版本的生成及消费事件 |
-
-## 数值与收敛 `correctness`
-
-| Skill | 分析任务 | 输入 |
-| --- | --- | --- |
-| [training-loss-spike](training-loss-spike/SKILL.md) | 按训练阶段定位 loss 或梯度范数首次异常的观测点。 | 单次训练的标量序列或训练对比报告 |
-| [training-numerics-diff](training-numerics-diff/SKILL.md) | 定位相同输入下前向、反向或更新的第一处数值偏差。 | 同一输入的前向、梯度或更新切片 JSONL |
-
-## 故障与续训 `reliability`
-
-| Skill | 分析任务 | 输入 |
-| --- | --- | --- |
-| [training-failure-triage](training-failure-triage/SKILL.md) | 按进程定位最早报错，核对退出与后续超时的顺序。 | 同一次运行的进程日志，可选时钟同步信息 |
-| [training-collective-check](training-collective-check/SKILL.md) | 对齐 Flight Recorder 中同一进程组的通信序列。 | 逐 Rank 的 PyTorch Flight Recorder JSON 与组 ID |
-| [training-resume-check](training-resume-check/SKILL.md) | 核对断点续训的加载状态、数据进度和下一次更新。 | 相同边界的连续与恢复运行状态摘要 |
-
-## 性能与集群 `performance`
-
-| Skill | 分析任务 | 输入 |
-| --- | --- | --- |
-| [training-input-stalls](training-input-stalls/SKILL.md) | 按训练步统计 DataLoader 取数时间及主线程覆盖范围。 | 含 ProfilerStep 与取数事件的 PyTorch Trace |
-| [training-kernel-hotspots](training-kernel-hotspots/SKILL.md) | 按累计耗时、重叠和独占区间统计 Kernel 热点。 | 含 kernel 和设备号的 Chrome Trace |
-| [training-memory-snapshot](training-memory-snapshot/SKILL.md) | 区分 CUDA 分配器的活跃、待释放和可复用内存。 | CUDA 分配器分段 JSON，可加第二个时点 |
-| [training-rank-skew](training-rank-skew/SKILL.md) | 对照同一角色的多步耗时，识别持续的 Rank 偏斜。 | 三个以上同角色 Rank 的 step_trace_time.csv |
-| [training-moe-balance](training-moe-balance/SKILL.md) | 按逻辑专家和设备核对 MoE 专家负载及丢弃量。 | 逐专家路由数、丢弃数与 EP 映射 CSV |
-| [training-nccl-sweep](training-nccl-sweep/SKILL.md) | 按消息大小和执行模式比较 nccl-tests 通信带宽。 | 两次 nccl-tests v4 格式的 -J JSON |
-| [fsdp2-profile-analysis](fsdp2-profile-analysis/SKILL.md) | 按 FSDP2 模块核对通信归属、计算重叠和预取时机。 | FSDP2 的设备和框架事件，或整步 CSV |
-
-## 实验与评审 `experiments`
-
-| Skill | 分析任务 | 输入 |
-| --- | --- | --- |
-| [training-run-compare](training-run-compare/SKILL.md) | 比较两轮训练的有效吞吐、显存与数值变化。 | 两轮训练日志，可加固定条件和验收目标 |
-| [training-scaling](training-scaling/SKILL.md) | 核对强扩展和弱扩展效率、吞吐与单位成本。 | 各档卡数、试验编号、工作量与耗时 CSV |
-| [training-goodput](training-goodput/SKILL.md) | 统计训练有效产出、排队、保存和失败重算的卡时成本。 | 含设备数、区间类别和有效样本数或 token 数的 CSV |
-| [training-change-review](training-change-review/SKILL.md) | 评审训练补丁，核对当前代码版本的验证证据。 | 统一 diff，可加指定版本的测试证据清单 |
-
-## 结果范围
-
-工具基于提供的记录进行分析。比较多次运行时，需要确认工作量、记录粒度和时间范围。缺少直接证据的字段保留未知。各工具的 `SKILL.md` 说明了具体的适用条件和输出限制。
+[安装、使用与测试](../README.md)

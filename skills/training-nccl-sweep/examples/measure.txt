@@ -1,0 +1,9 @@
+# Synthetic nccl-tests stdout
+# Collective test starting: all_reduce_perf
+# nThread 1 nGpus 2 warmup iters: 5 iters: 20 agg iters: 1 validation: 1 graph: 0
+#       size         count      type   redop    root     time   algbw   busbw  #wrong     time   algbw   busbw  #wrong
+#        (B)    (elements)                               (us)  (GB/s)  (GB/s)             (us)  (GB/s)  (GB/s)
+        4096          1024     float     sum      -1    10.00    0.41    0.41       0    10.50    0.39    0.39       0
+        8192          2048     float     sum      -1    10.80    0.76    0.76       0    10.90    0.75    0.75       0
+# Out of bounds values : 0 OK
+# Collective test concluded: all_reduce_perf

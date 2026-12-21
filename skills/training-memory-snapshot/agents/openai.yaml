@@ -1,4 +1,0 @@
-interface:
-  display_name: "CUDA 分配器快照核对"
-  short_description: "读取 PyTorch CUDA memory_snapshot 的 JSON 导出，按设备核算活跃、等待释放、缓存和同段空闲"
-  default_prompt: "用 $training-memory-snapshot 区分 CUDA 分配器的活跃、待释放和可复用内存。"

@@ -1,4 +1,4 @@
 interface:
-  display_name: "NCCL 通信基线对照"
-  short_description: "对照两次 nccl-tests 的 -J JSON 扫包结果"
-  default_prompt: "用 $training-nccl-sweep 按消息大小和执行模式比较 nccl-tests 通信带宽。"
+  display_name: "NCCL 通信基线"
+  short_description: "核验通信正确性并按消息大小对比带宽和延迟"
+  default_prompt: "用 $training-nccl-sweep 核验通信正确性并按消息大小对比带宽和延迟。"

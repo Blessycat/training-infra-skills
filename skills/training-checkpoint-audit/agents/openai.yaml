@@ -1,4 +1,0 @@
-interface:
-  display_name: "权重分片与索引核对"
-  short_description: "在加载大模型前核对 Hugging Face safetensors 索引、缺失分片、张量归属、形状和字节边界"
-  default_prompt: "用 $training-checkpoint-audit 校验 safetensors 权重索引、文件头与分片完整性。"

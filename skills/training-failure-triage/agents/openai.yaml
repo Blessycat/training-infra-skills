@@ -1,4 +1,4 @@
 interface:
-  display_name: "多进程训练故障排查"
-  short_description: "读多份 Rank 日志，还原显存耗尽、进程退出和通信超时的先后顺序"
-  default_prompt: "用 $training-failure-triage 按进程定位最早报错，核对退出与后续超时的顺序。"
+  display_name: "训练故障排查"
+  short_description: "按进程还原异常传播，核实集合通信序列分歧"
+  default_prompt: "用 $training-failure-triage 按进程还原异常传播，核实集合通信序列分歧。"

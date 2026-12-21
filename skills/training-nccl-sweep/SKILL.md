@@ -1,33 +1,19 @@
 ---
 name: training-nccl-sweep
-description: 对照两次 nccl-tests 的 -J JSON 扫包结果。按消息大小、数据类型、规约方式和原地模式配对，分开报告未校验、校验失败、缺档和带宽变化。
+description: 读取 nccl-tests 标准输出或 v4 JSON，按消息大小、集合通信、数据类型及原地模式检查校验结果、延迟与总线带宽。用于通信基线和集群变更回归。
 ---
 
-# NCCL 通信基线对照
+# NCCL 通信基线
 
-集群换了拓扑或通信库，先看与训练相近的消息大小。整轮平均带宽可能被包大小分布、原地模式或未通过校验的记录影响。
+直接读取已完成测量的输出文件。`S` 为本 Skill 目录。默认不启动通信测试、不修改网络环境。
 
-## 直接试用
-
-在仓库根目录运行。单独安装时，把 `S` 换成该 Skill 的目录。示例只使用合成数据。
-
-```bash
-S=skills/training-nccl-sweep
-python3 "$S/scripts/sweep.py" "$S/examples/before.json" "$S/examples/after.json"
+```text
+python3 "$S/scripts/sweep.py" <基线日志> [<对照日志>] [--program <测试程序名>] [--json]
 ```
 
-支持 NVIDIA nccl-tests v4 格式的 `-J` 汇总 JSON。保留 `args[0]` 的标准程序名、config 中的实验条件和 devices 里的 rank、group，以及 results。**原文件可能含环境变量、主机名和启动参数，切勿公开上传。** 可在受控环境先清除 env 及其他无关字段。
+1. [读取器](scripts/sweep.py)识别标准输出、gzip 和 `-J` v4 结果。一个文件只放单次运行。旧版 stdout 不含程序名时，先从原始启动命令核实两轮集合通信相同，再用 `--program` 标注程序名。仅单次分析时可以留空。
+2. 核对节点、Rank 分组、卡型、链路、测试版本和启动参数。优先排查 `incorrect`、`validation_failed` 和 `unchecked`。`N/A` 及关闭校验的行不参与涨跌计算。cputime 不能充当 GPU 时间。
+3. 按 size、count、type、redop、root 和 placement 配对。读取每档 `us` 和 `bus_gbps`，标出缺档、配置差异与降幅。对照训练中实际集体通信的消息大小和组规模，结合拓扑与同步时序复核。
+4. 记录测量条件和未核实项。带宽结果仅代表该基准，不能直接折算为训练加速。不要输出原日志里的环境变量和主机标识。
 
-## 怎么分析
-
-1. 先核对程序名、NCCL 版本、每进程线程数、每线程设备数、组和迭代设置。拓扑、硬件、绑核与环境变量仍需人工核实。
-2. 按字节数、元素数、类型、规约、root 和是否原地配对。任一侧错误计数大于零、关闭校验、校验未知或缺少设备时间，均不计算该项变化。
-3. 给出每档设备耗时和 bus_bw 变化，报告只出现在一侧的档位。确认测量范围、Rank 映射和唯一变量，再判断是否值得回到训练复测。
-
-## 交付与限制
-
-示例 1 MiB 非原地带宽下降 25%，原地未变。只代表这些实测点的变化。bus_bw 是按集合通信算法折算的指标，不能当物理链路实测速率，不能由此计算训练加速。
-
-有每次迭代数据时，用上游逐迭代分析查长尾。回到训练 Trace，核对同一通信组和包大小是否落在关键路径。
-
-参考 [NCCL 输出字段](https://github.com/NVIDIA/nccl-tests/blob/2aba2b06a8a90ef2d2c57daf5672c37889182b9c/src/util.cu) · [带宽定义](https://github.com/NVIDIA/nccl-tests/blob/2aba2b06a8a90ef2d2c57daf5672c37889182b9c/doc/PERFORMANCE.md) · [上游逐迭代工具](https://github.com/NVIDIA/nccl-tests/blob/2aba2b06a8a90ef2d2c57daf5672c37889182b9c/tools/analyze_perf_json.py)
+格式参考 [NVIDIA nccl-tests](https://github.com/NVIDIA/nccl-tests/blob/2aba2b06a8a90ef2d2c57daf5672c37889182b9c/src/util.cu)。

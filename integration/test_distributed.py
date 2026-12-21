@@ -1,0 +1,65 @@
+"""Real torchrun output directories, distributed CPU training, Kineto and a partitioned DCP."""
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+class DistributedRun(unittest.TestCase):
+    def test_two_workers(self):
+        tmp = tempfile.TemporaryDirectory(prefix="infra project ")
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        (root / "traces").mkdir()
+        shutil.copyfile(Path(__file__).with_name("worker.py"), root / "train.py")
+        (root / "recipe.toml").write_text(
+            "[training]\nlocal_batch_size=4\nglobal_batch_size=8\nseq_len=8\n"
+            "[parallelism]\ndata_parallel_replicate_degree=1\ndata_parallel_shard_degree=-1\n"
+            "tensor_parallel_degree=1\ncontext_parallel_degree=1\npipeline_parallel_degree=1\n"
+            "expert_parallel_degree=1\n")
+        flags = ["--standalone", "--nnodes=1", "--nproc-per-node=2", "--log-dir", "logs",
+                 "--redirects", "3", "--max-restarts=0", "train.py", "--config", "recipe.toml"]
+        (root / "start.sh").write_text("torchrun " + " ".join(flags) + "\n")
+        process = subprocess.run([sys.executable, "-B", "-m", "torch.distributed.run", *flags], cwd=root,
+                                 env=dict(os.environ, GLOO_SOCKET_IFNAME="lo", OMP_NUM_THREADS="1"),
+                                 capture_output=True, text=True, timeout=120)
+        if process.returncode:
+            errors = "\n".join(f.read_text()[-2500:] for f in (root / "logs").rglob("stderr.log"))
+            self.fail(process.stderr[-2500:] + errors)
+
+        def cli(skill, *arguments):
+            p = subprocess.run([sys.executable, "-B", str(ROOT / "scripts/toolbox.py"), "run", skill,
+                                *map(str, arguments), "--json"], cwd=root, text=True, capture_output=True)
+            self.assertEqual(p.returncode, 0, p.stderr + p.stdout[:1000])
+            return json.loads(p.stdout)
+
+        preflight = cli("training-preflight", ".", "--log", "logs", "--devices-per-node", 2)
+        self.assertEqual(preflight["observed"]["ranks"], [0, 1])
+        self.assertEqual(preflight["observed"]["metrics"], 6)
+        self.assertEqual(preflight["recipe"]["mesh"]["dp"], 2)
+        self.assertEqual(cli("training-failure-triage", "logs", "--world-size", 2)["logs"]["missing"], [])
+        self.assertEqual(cli("training-numerics-debug", "logs")["events"], [])
+        comparison = cli("training-run-compare", "logs", "logs", "--rank-a", 0, "--rank-b", 0)
+        self.assertEqual(comparison["window"]["common"], [1, 2, 3])
+        self.assertEqual(comparison["median_time_change_pct"], 0)
+        for directory in ("logs", "traces"):
+            timing = cli("training-rank-skew", directory)["timing"]
+            self.assertEqual(timing["complete"], [1, 2, 3])
+        for rank in (0, 1):
+            source = f"traces/rank{rank}.pt.trace.json"
+            windows = cli("training-step-analysis", source, "--step", 2)["windows"]
+            self.assertGreater(windows[0]["host_next_us"], 0)
+            view = cli("fsdp2-profile-analysis", source, "--inspect")
+            self.assertTrue(any(item["fsdp_markers"] > 0 for item in view["host_processes"].values()))
+            markers = cli("fsdp2-profile-analysis", source, "--step", 2)["fsdp2"]["host_markers"]
+            self.assertTrue(any(item["marker"] == "all_gather" for item in markers), markers)
+        self.assertGreaterEqual(len(list((root / "saved").glob("*.distcp"))), 2)
+        state = cli("training-resume-check", "saved", "saved")["boundary"]
+        self.assertEqual(state["a"]["step"], 3)
+        self.assertIn("model", state["matches"])

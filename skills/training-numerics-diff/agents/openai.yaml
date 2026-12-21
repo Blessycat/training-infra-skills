@@ -1,4 +1,0 @@
-interface:
-  display_name: "前向、反向与更新数值比对"
-  short_description: "对齐同一输入的两份小张量记录，按模块、阶段、调用序号和输出槽找首个可见数值分叉"
-  default_prompt: "用 $training-numerics-diff 定位相同输入下前向、反向或更新的第一处数值偏差。"

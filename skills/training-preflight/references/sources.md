@@ -1,4 +1,6 @@
-# 哪些规则来自哪个实现
+# 依据与适用范围
+
+Python 配方的静态检查对照 [TorchTitan 启动脚本](https://github.com/pytorch/torchtitan/blob/78e711b483c3bdd2085d59c6f399cd03500f328e/run_train.sh) 与[配置加载器](https://github.com/pytorch/torchtitan/blob/78e711b483c3bdd2085d59c6f399cd03500f328e/torchtitan/config/loader.py)。这一路径只解析源文件与明确的标量，不调用上游加载器。
 
 这些链接固定到审阅版本。检查逻辑与样例独立编写，按实际训练分支重新核对字段含义。
 

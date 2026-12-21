@@ -45,9 +45,12 @@ def show_catalog(args):
         status = presence(item, args.msagent_root) if external else "bundled"
         records.append(dict(name=item["name"], title=item["title"], domain=item["domain"],
                             kind=item["kind"], availability=status))
+        if not external:
+            records[-1]["entry"] = item["entry"]
     label = "msagent" if external else "native"
     summary = f"{label} 共 {len(records)} 项"
-    details = [f"{s['name']}　{s['title']}　{s['kind']}　{s['availability']}" for s in records]
+    details = [f"{s['name']}　{s['title']}　{s['kind']}　{s['availability']}" if external else
+               f"{s['domain']}　{s['name']}　{s['title']}　{s['kind']}" for s in records]
     if args.json:
         print(json.dumps(dict(schema="training-infra-skills/catalog/v1", summary=summary,
                               details=details, records=records), ensure_ascii=False, indent=2))
@@ -65,6 +68,15 @@ def demo_command(skill, folder):
             or not entry.is_file() or entry.parent.name not in {"examples", "scripts"}):
         raise ValueError("示例入口无效")
     args = [arg.replace("$S", str(folder)) for arg in shlex.split(demo["args"])]
+    return [sys.executable, "-B", str(entry), *args]
+
+
+def analysis_command(name, args):
+    """Dispatch an explicit, catalogued skill. File arguments stay relative to the caller."""
+    folder = (SKILLS / name / "scripts").resolve()
+    entry = (SKILLS / name / NATIVE[name]["entry"]).resolve()
+    if entry.parent != folder or entry.suffix != ".py" or not entry.is_file() or not folder.is_relative_to(SKILLS):
+        raise ValueError("分析入口无效")
     return [sys.executable, "-B", str(entry), *args]
 
 
@@ -115,6 +127,9 @@ def main(argv):
         command.add_argument("--json", action="store_true", help="输出结构化目录")
         if name == "msagent":
             command.add_argument("--msagent-root", type=Path, help="核对现有上游目录的 Skill 名称")
+    run = sub.add_parser("run", help="用指定 Skill 分析现有训练材料", allow_abbrev=False)
+    run.add_argument("name", choices=NATIVE)
+    run.add_argument("args", nargs=argparse.REMAINDER, help="传给分析脚本的文件和选项")
     trial = sub.add_parser("demo", help="使用合成输入运行一个示例", allow_abbrev=False)
     trial.add_argument("name", choices=NATIVE)
     copy = sub.add_parser("install", help="预览安装计划，增加 --apply 才写入", allow_abbrev=False)
@@ -129,6 +144,8 @@ def main(argv):
         if args.command in ("list", "msagent"):
             show_catalog(args)
             return 0
+        if args.command == "run":
+            return subprocess.run(analysis_command(args.name, args.args)).returncode
         if args.command == "demo":
             return subprocess.run(demo_command(NATIVE[args.name], SKILLS / args.name)).returncode
         install(args)

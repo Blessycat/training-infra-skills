@@ -1,4 +1,4 @@
 interface:
   display_name: "断点续训核验"
-  short_description: "将连续运行与断点恢复的状态摘要逐项对照，核实样本、梯度累积、学习率、优化器和下一次参数更新"
-  default_prompt: "用 $training-resume-check 核对断点续训的加载状态、数据进度和下一次更新。"
+  short_description: "对照连续训练和恢复分支，定位恢复边界和下一次更新的差异"
+  default_prompt: "用 $training-resume-check 对照连续训练和恢复分支，定位恢复边界和下一次更新的差异。"

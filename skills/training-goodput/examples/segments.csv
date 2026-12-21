@@ -1,8 +1,0 @@
-start_s,end_s,devices,kind,tokens
-0,60,0,queue,0
-60,90,8,startup,0
-90,180,8,committed,90000
-180,200,8,checkpoint,0
-200,230,8,replay,30000
-230,260,8,restore,0
-260,320,16,committed,120000

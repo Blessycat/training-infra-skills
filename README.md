@@ -1,32 +1,50 @@
 # training-infra-skills
 
-面向训练 Infra 工程师的 Skill 工具箱，提供分布式训练的作业启动、故障排查、数值调试、性能分析和实验评估工具。
+面向训练 Infra 工程师的 Skill 工具箱。仓库提供 11 个 Skill，覆盖分布式训练的启动检查、故障定位、断点续训、数值排查、性能分析和实验对比。
 
-每个 Skill 都可以单独安装到 Agent，也可以通过命令行直接运行。分析脚本读取已有的配置、日志和性能采集文件，无需启动训练作业。
-
-[Skill 目录](skills/README.md) · [故障排查与恢复](workflows/recovery.md) · [实验设计与验收](workflows/experiment.md) · [项目设计](DESIGN.md)
+各工具可以独立安装，也可以使用命令行直接分析训练工程、日志、Checkpoint 和 Profiler 采集文件。分析默认离线运行，保留原始文件。报告包含测量结果、数据来源和未能确认的项目。
 
 ## 功能
 
-仓库包含 22 个 Skill，按训练任务分为六类。
-
-| 领域 | `--domain` | 专项工具 |
+| Skill | 输入 | 分析结果 |
 | --- | --- | --- |
-| 作业启动与资源 | `launch` | [训练配置检查](skills/training-preflight/SKILL.md)、[Slurm 与 torchrun 参数核对](skills/training-launch-audit/SKILL.md)、[权重分片校验](skills/training-checkpoint-audit/SKILL.md)、[启动耗时分析](skills/training-startup-timeline/SKILL.md) |
-| 训练数据 | `data` | [因果语言模型序列边界](skills/training-packing-check/SKILL.md)、[RL 轨迹消费核对](skills/training-rl-rollout-audit/SKILL.md) |
-| 数值与收敛 | `correctness` | [Loss 与梯度尖刺定位](skills/training-loss-spike/SKILL.md)、[前向、反向及参数更新比对](skills/training-numerics-diff/SKILL.md) |
-| 故障与续训 | `reliability` | [多进程日志分析](skills/training-failure-triage/SKILL.md)、[集合通信序列核对](skills/training-collective-check/SKILL.md)、[断点续训校验](skills/training-resume-check/SKILL.md) |
-| 性能与集群 | `performance` | [FSDP2 通信与预取](skills/fsdp2-profile-analysis/SKILL.md)、[Rank 间耗时差异](skills/training-rank-skew/SKILL.md)、[DataLoader 取数](skills/training-input-stalls/SKILL.md)、[Kernel 热点](skills/training-kernel-hotspots/SKILL.md)、[CUDA 显存](skills/training-memory-snapshot/SKILL.md)、[MoE 负载](skills/training-moe-balance/SKILL.md)、[NCCL 通信基线](skills/training-nccl-sweep/SKILL.md) |
-| 实验与评审 | `experiments` | [训练实验对比](skills/training-run-compare/SKILL.md)、[扩展效率](skills/training-scaling/SKILL.md)、[长训成本](skills/training-goodput/SKILL.md)、[代码变更评审](skills/training-change-review/SKILL.md) |
+| [training-preflight](skills/training-preflight/SKILL.md) | 工程目录、启动脚本、配方、sacct 和短训日志 | 资源冲突、并行布局、批量和启动耗时 |
+| [safetensors-checkpoint-audit](skills/safetensors-checkpoint-audit/SKILL.md) | Safetensors 模型目录、分片索引或权重文件 | 缺失分片、张量映射与数据区异常 |
+| [training-failure-triage](skills/training-failure-triage/SKILL.md) | 多进程日志、torchrun 目录、Flight Recorder | 各进程首条异常、集合通信分歧与完成进度 |
+| [training-resume-check](skills/training-resume-check/SKILL.md) | PyTorch、DCP、Trainer Checkpoint 或恢复日志 | 恢复边界、缺失状态和下一次更新的差异 |
+| [training-numerics-debug](skills/training-numerics-debug/SKILL.md) | 训练日志、指标历史、PyTorch 张量采样 | 首个非有限值、尖刺、前反向和参数更新差异 |
+| [training-step-analysis](skills/training-step-analysis/SKILL.md) | PyTorch Profiler Trace | 取数耗时、内核热点和通信重叠区间 |
+| [training-rank-skew](skills/training-rank-skew/SKILL.md) | 多进程日志、Ascend 导出、Kineto Trace、MoE 计数 | 持续慢步、计算与等待差异、专家负载 |
+| [fsdp2-profile-analysis](skills/fsdp2-profile-analysis/SKILL.md) | Ascend Profiler 目录或 PyTorch Trace | 逐层通信、预取时序和梯度同步 |
+| [training-memory-analysis](skills/training-memory-analysis/SKILL.md) | CUDA 分配器快照、OOM 日志 | 活跃分配、调用栈、显存变化和失败请求 |
+| [training-nccl-sweep](skills/training-nccl-sweep/SKILL.md) | nccl-tests 标准输出或 `-J` 结果 | 分档延迟、总线带宽及正确性校验结果 |
+| [training-run-compare](skills/training-run-compare/SKILL.md) | 两次训练或多种设备规模的运行日志 | 吞吐、步时、显存、数值差异和扩展效率 |
+
+[命令行入口](skills/README.md)列出了各工具的主脚本。详细参数、格式限制和结果说明见对应的 SKILL.md。
 
 ## 环境要求
 
-- Python 3.9 或更高版本。读取 TOML 配置需要 Python 3.11 或更高版本。
-- 仓库内的分析脚本仅依赖 Python 标准库。第三方依赖和设备要求见[外部工具目录](catalog/README.md)。
+- Python 3.9 及以上。读取 TOML 配置需要 Python 3.11 及以上。
+- 文本日志、Trace、Safetensors 结构和分配器快照的离线分析只依赖 Python 标准库。
+- YAML 配置需要 PyYAML 6 及以上。Checkpoint 状态值比较需要受维护的 PyTorch 2.6 及以上版本、NumPy 和对应的文件格式库。
+- 训练端采集在原训练环境中执行。显存历史采集需要 CUDA，读取已有快照可以在 CPU 环境中完成。
+
+## 使用
+
+在仓库根目录运行命令。输入路径相对当前工作目录解析。
+
+```text
+python3 scripts/toolbox.py list
+python3 scripts/toolbox.py run <skill-name> --help
+python3 scripts/toolbox.py run <skill-name> <输入路径> [参数]
+python3 scripts/toolbox.py demo <skill-name>
+```
+
+`run` 调用指定的分析脚本，`demo` 使用仓库自带的合成数据。常规分析可直接传入已有文件或目录。涉及张量、分配调用栈和路由计数的分析需要训练端已记录相应信息。需要额外采集时，可使用对应 Skill 中的训练端脚本。
 
 ## 安装
 
-命令行工具无需安装。为 Agent 安装 Skill 时，可以将 `skills/<skill-name>/` 整个目录复制到 Agent 的技能目录，也可以在仓库根目录使用安装脚本。
+将选定的 Skill 目录复制到 Agent 的技能目录，或使用安装脚本。每个目录包含独立的说明、脚本和测试。
 
 ```text
 python3 scripts/toolbox.py install <skill-name> [<skill-name> ...] --dest <skills-dir> [--apply]
@@ -34,27 +52,21 @@ python3 scripts/toolbox.py install --domain <domain> --dest <skills-dir> [--appl
 python3 scripts/toolbox.py install --all --dest <skills-dir> [--apply]
 ```
 
-`--dest` 指定 Agent 的技能目录，`--grouped` 可按领域创建子目录。脚本默认只显示安装计划，指定 `--apply` 后才写入文件。目标路径已存在时，脚本会停止安装，不覆盖已有文件。
+安装默认显示计划。`--apply` 写入目标目录，`--grouped` 按领域分组。已有目录受到保护，升级时应先核对本地修改。
 
-## 使用
+## 工作流程
 
-Agent 加载 Skill 后，可按名称调用。各 Skill 的 `SKILL.md` 说明了输入格式、运行参数、输出字段和适用范围。部分分析需要训练端按约定导出数据。
+- [训练性能与实验对比](workflows/experiment.md)
+- [故障定位与恢复验证](workflows/recovery.md)
+- [工具组织和贡献约定](DESIGN.md)
 
-命令行入口为 `python3 scripts/toolbox.py <子命令> [参数]`。各子命令均支持 `--help`。
-
-| 子命令 | 用途 |
-| --- | --- |
-| `list` | 列出仓库中的 Skill，支持按领域筛选 |
-| `install` | 安装指定的 Skill、某个领域的全部 Skill 或整个工具箱 |
-| `demo` | 使用内置合成数据运行指定 Skill |
-| `msagent` | 查看 [msagent 专项工具](catalog/msagent.md)，通过 `--msagent-root` 核对已安装的 Skill 清单 |
-
-msagent 专项工具由上游独立维护，需单独安装。
+[外部工具目录](catalog/README.md)和 [msagent 专项工具](catalog/msagent.md)记录可复用的上游项目及版本。上游 Skill 独立维护，需单独安装。
 
 ## 测试
 
-```bash
+```text
 python3 -B scripts/check.py
+python3 -B -m unittest discover -s integration -v
 ```
 
-测试使用合成数据，覆盖各 Skill 的分析逻辑、独立安装和跨工具数据传递。[GitHub Actions](https://github.com/Blessycat/training-infra-skills/actions/workflows/check.yml) 在 Python 3.9、3.12 和 3.14 上运行回归测试。
+标准库回归测试覆盖独立安装、命令行和分析结果。[集成测试](integration/README.md)使用两进程 FSDP2 训练生成日志、Profiler Trace 和 DCP 分片。[GitHub Actions](https://github.com/Blessycat/training-infra-skills/actions/workflows/check.yml) 还会核对固定版本的 TorchTitan 工程和 NVIDIA Flight Recorder 转储。

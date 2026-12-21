@@ -1,5 +1,0 @@
-{"event":"produce","id":"a","group":"g","policy":5}
-{"event":"produce","id":"b","group":"g","policy":5}
-{"event":"consume","id":"a","update":12,"learner":8}
-{"event":"consume","id":"a","update":13,"learner":8}
-{"event":"produce","id":"c","group":"h","policy":8}

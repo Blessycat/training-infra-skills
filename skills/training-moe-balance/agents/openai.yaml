@@ -1,4 +1,0 @@
-interface:
-  display_name: "MoE 专家与设备负载核对"
-  short_description: "按层、更新和专家并行组比较路由量、实际处理量、热点专家和丢弃量，分清专家倾斜与设备负载不均"
-  default_prompt: "用 $training-moe-balance 按逻辑专家和设备核对 MoE 专家负载及丢弃量。"
