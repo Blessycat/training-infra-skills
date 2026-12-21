@@ -44,7 +44,7 @@ def detect(path):
     ):
         if set(columns) <= header:
             return kind
-    if "step" in header and header & {"grad_norm", "loss", "value"}:
+    if header & {"step", "update"} and header & {"grad_norm", "loss", "value"}:
         return "metrics"
     if prefix.lstrip().startswith(("[", "{")):
         keys = set(re.findall(r'"([A-Za-z0-9_]+)"\s*:', prefix))
@@ -59,6 +59,8 @@ def detect(path):
         ):
             if set(required) <= keys:
                 return kind
+        if keys & {"step", "Step", "update"} and keys & {"grad_norm", "loss", "Value"}:
+            return "metrics"
         if "training-run-compare/v1" in prefix and "pairs" in keys:
             return "metrics"
     if re.search(r"watchdog caught|collective operation timeout|out of memory|nccl watchdog", prefix, re.I):

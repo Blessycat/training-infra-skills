@@ -50,3 +50,37 @@ class LossSpikeTests(unittest.TestCase):
         for sample in ["step,loss,loss\n1,2,3\n", "step,loss,norm\n1,2\n", 'step,loss\n1,"3\n']:
             path.write_text(sample)
             self.invoke(path, "--metric", "loss", "--history", 1, "--factor", 2, code=2)
+
+    def test_nonfinite_scan_has_no_implicit_threshold(self):
+        p = self.tmp / "metrics.jsonl"
+        rows = [{"update": k, "score": v} for k, v in enumerate((0, 100, "NaN", 0, "-inf"))]
+        p.write_text("".join(json.dumps(r) + "\n" for r in rows))
+        args = [p, "--metric", "score", "--step-field", "update"]
+        r = self.invoke(*args)
+        self.assertEqual([e["step"] for e in r["events"]], [2, 4])
+        self.assertEqual(r["relative_checked"], 0)
+        self.assertEqual(self.invoke(*args, "--absolute", 99)["events"][0]["step"], 1)
+        self.invoke(*args, "--factor", 3, code=2)
+        self.invoke(*args, "--history", 2, code=2)
+
+    def test_independent_streams_and_reset(self):
+        p = self.tmp / "metrics.csv"
+        p.write_text("trial,rank,step,loss\nA,0,1,1\nA,1,1,100\nA,0,2,NaN\nA,1,2,400\n"
+                     "A,0,3,1000\nB,1,1,2000\nB,1,2,2500\n")
+        args = [p, "--metric", "loss", "--history", 1, "--factor", 3]
+        self.invoke(*args, code=2)
+        r = self.invoke(*args, "--group-by", "trial", "--group-by", "rank")
+        self.assertEqual(r["series"], 3)
+        self.assertEqual([e["line"] for e in r["events"]], [4, 5])
+        self.assertEqual(r["events"][1]["group"], {"trial": "A", "rank": "1"})
+        self.assertEqual(r["events"][1]["previous"]["line"], 3)
+        self.assertEqual(r["events"][1]["baseline"], 100)
+        self.assertEqual(r["relative_checked"], 2)
+
+    def test_ambiguous_keys(self):
+        path = self.tmp / "points.ndjson"
+        path.write_text('{"step": 1, "loss": 2, "loss": 3}\n')
+        self.invoke(path, "--metric", "loss", code=2)
+        path.write_text('{"step": 2, "Step": 4, "loss": 3}\n')
+        self.invoke(path, "--metric", "loss", code=2)
+        self.assertEqual(self.invoke(path, "--metric", "loss", "--step-field", "Step")["points"], 1)
