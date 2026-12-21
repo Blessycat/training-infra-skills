@@ -19,6 +19,8 @@ sys.path.insert(0, str(SKILLS / "training-numerics-debug/scripts"))
 from capture import capture
 sys.path.insert(0, str(SKILLS / 'training-resume-check/scripts'))
 from capture_step import record_step
+sys.path.insert(0, str(SKILLS / 'training-rank-skew/scripts'))
+from capture_router import routing_log
 
 
 class TorchOutputs(unittest.TestCase):
@@ -203,3 +205,20 @@ class TorchOutputs(unittest.TestCase):
         self.assertIn("model", report["boundary"]["matches"])
         self.assertIn("optimizer", report["boundary"]["matches"])
         self.assertIn("rng", [m["section"] for m in report["boundary"]["missing"]])
+
+    def test_router_counts_from_topk(self):
+        target = self.root / "router.csv"
+        scores = torch.randn(16, 6)
+        ids = torch.topk(scores, 2, dim=1).indices
+        keep = torch.ones_like(ids, dtype=torch.bool)
+        keep[:2] = False
+        with routing_log(target, owners=[0, 0, 1, 1, 2, 2]) as emit:
+            emit(ids, step=1, group="ep0", layer=3, accepted=keep)
+            emit(ids, step=2, group="ep0", layer=3)
+        report = self.cli("training-rank-skew", "--expert-log", target, "--tokens", 16, "--top-k", 2)
+        known, unknown = report["experts"]["groups"]
+        self.assertEqual(known["dropped"], 4)
+        self.assertEqual(sum(known["accepted_by_rank"]), 28)
+        self.assertEqual(sum(unknown["routed_by_rank"]), 32)
+        self.assertIsNone(unknown["accepted_by_rank"])
+        self.assertIsNone(unknown["drop_fraction"])

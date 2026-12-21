@@ -79,10 +79,10 @@
       "domain": "performance",
       "title": "跨 Rank 性能分析",
       "kind": "多进程日志、Ascend 采集与 MoE 路由统计",
-      "entry": "scripts/skew.py",
+      "entry": "scripts/ranks.py",
       "demo": {
-        "path": "scripts/skew.py",
-        "args": "0=\"$S/examples/r0.csv\" 1=\"$S/examples/r1.csv\" 2=\"$S/examples/r2.csv\" --ranks 0,1,2 --min-extra-us 1000 --min-steps 2"
+        "path": "scripts/ranks.py",
+        "args": "\"$S/examples\" --ranks 0,1,2 --min-extra-us 1000 --min-steps 2"
       }
     },
     {

@@ -10,7 +10,7 @@
 | [training-resume-check](training-resume-check/SKILL.md) | 故障与续训 | [check.py](training-resume-check/scripts/check.py) | 对照连续训练和恢复分支，定位恢复边界和下一次更新的差异。 |
 | [training-numerics-debug](training-numerics-debug/SKILL.md) | 数值正确性 | [debug.py](training-numerics-debug/scripts/debug.py) | 找出首个可见非有限值或尖刺，沿前向、反向和更新定位分歧。 |
 | [training-step-analysis](training-step-analysis/SKILL.md) | 训练性能 | [analyze.py](training-step-analysis/scripts/analyze.py) | 在同一时间窗分析取数、内核热点与通信重叠。 |
-| [training-rank-skew](training-rank-skew/SKILL.md) | 训练性能 | [skew.py](training-rank-skew/scripts/skew.py) | 找出反复落后的进程，核对计算、等待及专家负载。 |
+| [training-rank-skew](training-rank-skew/SKILL.md) | 训练性能 | [ranks.py](training-rank-skew/scripts/ranks.py) | 找出反复落后的进程，核对计算、等待及专家负载。 |
 | [fsdp2-profile-analysis](fsdp2-profile-analysis/SKILL.md) | 训练性能 | [analyze_profile.py](fsdp2-profile-analysis/scripts/analyze_profile.py) | 分析逐层通信暴露、预取和梯度同步。 |
 | [training-memory-analysis](training-memory-analysis/SKILL.md) | 训练性能 | [inspect_memory.py](training-memory-analysis/scripts/inspect_memory.py) | 按设备定位显存分配热点、未释放块和 OOM 现场。 |
 | [training-nccl-sweep](training-nccl-sweep/SKILL.md) | 通信基线 | [sweep.py](training-nccl-sweep/scripts/sweep.py) | 核验通信正确性并按消息大小对比带宽和延迟。 |

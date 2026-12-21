@@ -30,14 +30,20 @@ def analyze(args):
     if args.tokens is not None and (args.tokens < 1 or not 1 <= args.top_k <= args.experts):
         raise ValueError("无效的 token 数或 top-k")
     batches = defaultdict(dict)
+    dropped_unknown = set()
     with args.csv.open(encoding="utf-8-sig", newline="") as stream:
         for _, r in table(stream):
-            fields = ("step", "layer", "expert", "ep_rank", "routed", "dropped")
+            fields = ("step", "layer", "expert", "ep_rank", "routed")
             if not all((r.get(k) or "").isdecimal() for k in fields) or not r.get("group"):
                 raise ValueError("缺少分组或非负计数")
-            step, layer, expert, rank, routed, dropped = (int(r[k]) for k in fields)
+            step, layer, expert, rank, routed = (int(r[k]) for k in fields)
+            dropped = int(r["dropped"]) if r.get("dropped") else None
+            if dropped is None:
+                dropped_unknown.add((step, layer, r["group"]))
+            if r.get("experts") and int(r["experts"]) != args.experts or r.get("ep") and int(r["ep"]) != args.ep:
+                raise ValueError("采集记录的专家数与 EP 规模不匹配")
             bucket = batches[step, layer, r["group"]]
-            if expert >= args.experts or rank >= args.ep or dropped > routed or expert in bucket:
+            if expert >= args.experts or rank >= args.ep or (dropped is not None and not 0 <= dropped <= routed) or expert in bucket:
                 raise ValueError("专家重复、越界或丢弃量大于分配量")
             bucket[expert] = (rank, routed, dropped)
     if not batches:
@@ -48,18 +54,22 @@ def analyze(args):
             raise ValueError(f"组 {key} 专家或 Rank 不全，零负载也需记录")
         loads = [0] * args.ep
         routed = [items[i][1] for i in range(args.experts)]
+        attempted = [0] * args.ep
         for rank, n, lost in items.values():
-            loads[rank] += n - lost
+            attempted[rank] += n
+            loads[rank] += n - (lost or 0)
         total = sum(routed)
         if args.tokens is not None and total != args.tokens * args.top_k:
             raise ValueError(f"组 {key} 的 token × top-k 与路由总数不符")
-        loss = total - sum(loads)
+        measured = key not in dropped_unknown
+        loss = total - sum(loads) if measured else None
         peak = max(routed)
         hot = [i for i, n in enumerate(routed) if n == peak] if total else []
         results.append(dict(step=key[0], layer=key[1], group=key[2], routed=total, dropped=loss,
-                            drop_fraction=loss / total if total else None, expert_max_mean=ratio(routed),
-                            rank_max_mean=ratio(loads), accepted_by_rank=loads, hot_experts=hot))
-        details.append(f"{key}　专家峰均比 {ratio(routed)}，Rank 峰均比 {ratio(loads)}，丢弃 {loss}/{total}")
+                            drop_fraction=loss / total if total and measured else None, expert_max_mean=ratio(routed),
+                            routed_by_rank=attempted, rank_max_mean=ratio(loads) if measured else None,
+                            accepted_by_rank=loads if measured else None, hot_experts=hot))
+        details.append(f"{key}　专家峰均比 {ratio(routed)}，接收峰均比 {ratio(loads) if measured else '未知'}，丢弃 {loss if measured else '未知'}/{total}")
     return dict(summary=f"独立核算了 {len(results)} 个更新、层、组组合。", details=details[:20], groups=results)
 
 

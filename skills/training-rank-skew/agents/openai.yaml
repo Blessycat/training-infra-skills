@@ -1,4 +1,4 @@
 interface:
-  display_name: "多步快慢 Rank 排查"
-  short_description: "在多个 Rank 的 step_trace_time.csv 中查反复出现的计算偏长或空闲异常，防止把通信等待最长的 Ran"
-  default_prompt: "用 $training-rank-skew 对照同一角色的多步耗时，识别持续的 Rank 偏斜。"
+  display_name: "跨 Rank 性能分析"
+  short_description: "找出反复落后的进程，核对计算、等待及专家负载"
+  default_prompt: "用 $training-rank-skew 找出反复落后的进程，核对计算、等待及专家负载。"

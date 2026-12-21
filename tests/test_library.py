@@ -153,7 +153,7 @@ class Library(unittest.TestCase):
 
     def test_standalone_reader_tracks_the_reference_implementation(self):
         source = SKILLS / "fsdp2-profile-analysis/scripts/fsdp_profile/trace_stream.py"
-        for name in ("training-step-analysis",):
+        for name in ("training-step-analysis", "training-rank-skew"):
             self.assertEqual((SKILLS / name / "scripts/trace_stream.py").read_bytes(), source.read_bytes())
 
     def test_native_log_reader_is_identical_in_installed_skills(self):
