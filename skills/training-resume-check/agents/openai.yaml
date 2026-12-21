@@ -1,0 +1,4 @@
+interface:
+  display_name: "断点续训核验"
+  short_description: "将连续运行与断点恢复的状态摘要逐项对照，核实样本、梯度累积、学习率、优化器和下一次参数更新"
+  default_prompt: "用 $training-resume-check 比较连续训练和恢复后的下一次更新，权重加载成功是否足以确认续训正确？"

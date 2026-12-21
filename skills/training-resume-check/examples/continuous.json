@@ -1,0 +1,15 @@
+{
+  "mode": "resume",
+  "boundary": 300,
+  "loaded": false,
+  "world_size": 8,
+  "next_update": 301,
+  "sample_digest": "ordered-global-batch-301",
+  "microstep": 0,
+  "lr": 0.0001,
+  "rng_digest": "state-A",
+  "optimizer_digest": "adam-state-300",
+  "optimizer_dtype": "bf16",
+  "weights_before": "w300",
+  "weights_after": "w301"
+}
