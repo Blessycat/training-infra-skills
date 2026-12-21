@@ -101,10 +101,10 @@
       "domain": "performance",
       "title": "训练显存分析",
       "kind": "分配器快照与 OOM 日志",
-      "entry": "scripts/memory.py",
+      "entry": "scripts/inspect_memory.py",
       "demo": {
-        "path": "scripts/memory.py",
-        "args": "\"$S/examples/memory.json\" --device 0"
+        "path": "scripts/inspect_memory.py",
+        "args": "\"$S/examples/memory.json\""
       }
     },
     {

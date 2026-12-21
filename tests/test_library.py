@@ -163,6 +163,11 @@ class Library(unittest.TestCase):
         for path in copies:
             self.assertEqual(reference, path.read_bytes(), str(path))
 
+    def test_plain_data_readers(self):
+        copies = list(SKILLS.glob("*/scripts/plain_data.py"))
+        self.assertEqual(len(copies), 2)
+        self.assertEqual(copies[0].read_bytes(), copies[1].read_bytes())
+
     def test_all_entrypoints(self):
         self.assertEqual(len(toolbox.NATIVE), 11)
         self.assertEqual(set(toolbox.NATIVE), {p.name for p in SKILLS.iterdir() if p.is_dir()})

@@ -23,8 +23,9 @@ def integer(value, field, minimum=0):
 STATES = ("active_allocated", "active_awaiting_free", "inactive")
 
 
-def measure(path, device):
-    data = json.loads(path.read_text(encoding="utf-8-sig"), object_pairs_hook=unique)
+def measure(path, device, data=None):
+    if data is None:
+        data = json.loads(path.read_text(encoding="utf-8-sig"), object_pairs_hook=unique)
     segments = data.get("segments") if isinstance(data, dict) else data
     if not isinstance(segments, list):
         raise ValueError("需要 segments 数组")
