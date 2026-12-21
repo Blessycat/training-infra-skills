@@ -1,6 +1,6 @@
 # 两个输入就能开始
 
-在仓库根目录执行。安装单个 Skill 时，改用自己的目录。命令只读取指定文件，默认打印中文表格。加 `--json` 以保存逐步记录，另选新输出文件，避免覆盖旧结果。
+在仓库根目录执行。安装单个 Skill 时，改用自己的目录。命令只读取指定文件，默认打印中文表格。加 `--json` 以保存逐步记录。加 `--html` 输出单文件报告。两者互斥。另选新输出文件，避免覆盖旧结果。
 
 ```bash
 S=skills/training-run-compare
@@ -19,7 +19,7 @@ python3 "$S/scripts/compare.py" "$S/examples/base.txt" "$S/examples/candidate.tx
 - `elapsed_time_per_step` 需要 s 或 ms。单独成行时只接到上一行同 Rank、同区段、尚未计时的更新。进程交错或夹杂其他日志时不会向前搜索。`seconds` 表示本次更新的秒数。
 - 日志的 `tps` 可能是单卡吞吐或打印区间的统计值。脚本只展示它，不乘以卡数。`memory` 读取 GiB 数字，最大值也只代表记录中的观测。
 - `effective_tokens`、`phase` 和 `attempt` 是可选扩展字段。不要假定框架原生打印它们。跳过 `validate step:`、`validation step:`、`eval step:` 和 `aux_loss step:`。
-- 有多个进程时用 `--rank-a 0 --rank-b 0`。没有标记的单进程文件不要加 Rank 参数。多进程混写且标记缺失时先按来源拆分。独立文件的 Rank 不必同号，但要确认是相同统计视角。
+- 有多个进程时用 `--rank-a 0 --rank-b 0`。没有标记的单进程文件不要加 Rank 参数。多进程混写且标记缺失时先按来源拆分。两侧 Rank 不同或仅有一侧带标记时，允许观察数值，性能判断保留为证据不足。两份无标记的单进程输入需自行确认相同统计视角。
 - 显式 `attempt` 内步号必须递增。未标注时每个 Rank 从区段 0 开始，步号不增就开新段，要求显式选择，例如 `--attempt-a 0 --attempt-b 1`。区段是候选边界，重复打印也可能分段。
 
 ## 规范化 JSONL

@@ -7,6 +7,7 @@ import sys
 from collections import Counter
 
 from trainlog import distinct, read
+from summary import report
 
 IDENTITY = ("hardware", "workload", "precision", "controls")
 RUN_FIELDS = set(IDENTITY) | {"devices", "tokens_per_update", "path_verified"}
@@ -91,6 +92,8 @@ def evidence(a, b, common, facts, steps):
             missing.append(label + ".path_verified")
         elif not run["path_verified"]:
             conflicts.append(label + ".path_verified")
+    if a[common[0]].get("rank") != b[common[0]].get("rank"):
+        missing.append("rank_view")
     if a.keys() != b.keys():
         conflicts.append("update_set")
     first, last = steps or (common[0], common[-1])
@@ -181,66 +184,6 @@ def compare(a_rows, b_rows, facts, steps=None):
     }
 
 
-STATES = {"insufficient": "证据不足", "comparable": "可比", "not_comparable": "不可比",
-          "pass": "通过", "fail": "未通过"}
-NAMES = {
-    "hardware": "设备型号与拓扑", "workload": "样本与监督范围", "precision": "精度",
-    "controls": "其余固定条件", "devices": "卡数", "update_set": "更新步集合",
-    "complete_interval": "连续更新记录", "steady_window": "明确的稳态窗口",
-    "seconds": "逐步耗时", "effective_tokens": "逐步全局有效 token",
-    "empty_update": "空更新", "nonfinite": "非有限指标",
-    "a.path_verified": "基线实现命中", "b.path_verified": "候选实现命中",
-}
-
-
-def display(value):
-    return "—" if value is None else f"{value:.7g}"
-
-
-def report(r):
-    w, proof = r["window"], r["comparability"]
-    steps = w["common"]
-    lines = [f"共同更新 {steps[0]}–{steps[-1]}，共 {len(steps)} 个观测点",
-             f"性能归因　{STATES[proof['state']]}"]
-    for key, label in (("conflicts", "冲突或异常"), ("missing", "缺少")):
-        if proof[key]:
-            lines.append(label + "　" + "、".join(NAMES[k] for k in proof[key]))
-    for side in ("a", "b"):
-        meta = r["streams"][side]
-        lines.append(f"{side.upper()}　Rank {meta['rank'] if meta['rank'] is not None else '未标注'}"
-                     f"　区段 {meta['attempt']}　单侧步数 {len(w['only_' + side])}"
-                     f"　排除 {sum(w['excluded_' + side].values())} 条"
-                     f"　文件中未绑定的计时 {meta['unbound_times_in_file']} 条")
-    lines.extend(["", "| 观测指标 | 基线 A | 候选 B |", "| --- | ---: | ---: |"])
-    for key, label in (("seconds", "步时中位数 (s)"), ("tps", "日志 tps 中位数"),
-                       ("loss", "loss 中位数"), ("grad_norm", "grad_norm 中位数"),
-                       ("memory_gib", "记录中的最大显存 (GiB)")):
-        agg = "max" if key == "memory_gib" else "median"
-        cells = [f"{display(x[key][agg])} ({x[key]['count']}/{len(steps)})" for x in (r["a"], r["b"])]
-        lines.append(f"| {label} | {cells[0]} | {cells[1]} |")
-    for key, label in (("total_effective_tokens", "有效 token 合计"), ("total_seconds", "耗时合计 (s)"),
-                       ("tokens_per_second", "全局有效 token/s"),
-                       ("device_hours_per_million_tokens", "每百万有效 token 卡时")):
-        lines.append(f"| {label} | {display(r['a'][key])} | {display(r['b'][key])} |")
-    lines.append("")
-    for key, label in (("median_time_change_pct", "步时中位数变化"),
-                       ("observed_throughput_change_pct", "观测吞吐变化")):
-        if r[key] is not None:
-            lines.append(f"{label}　{r[key]:+.2f}%")
-    for key, label in (("throughput", "吞吐目标"), ("loss", "loss 观测容差"), ("grad_norm", "grad_norm 观测容差"),
-                       ("memory", "候选显存")):
-        outcome = r[key]
-        bound = next(outcome[k] for k in ("min_gain_pct", "atol", "limit_gib") if k in outcome)
-        detail = f"　阈值 {display(bound)}" if bound is not None else ""
-        event = outcome.get("first_violation")
-        if event:
-            detail += (f"　首次可见异常在更新 {event['step']}，"
-                      f"A 第 {event['a_line']} 行，B 第 {event['b_line']} 行")
-        lines.append(f"{label}　{STATES[outcome['state']]}{detail}")
-    lines.append("数值检查只比较已记录的值。输入不同时不作精度归因。单次观测不证明收敛或长期稳定性。")
-    return "\n".join(lines)
-
-
 def main():
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     for side in ("a", "b"):
@@ -250,7 +193,9 @@ def main():
     parser.add_argument("--steps", nargs=2, type=int, metavar=("FIRST", "LAST"),
                         help="inclusive confirmed steady optimizer updates")
     parser.add_argument("--facts", help="optional JSON control identifiers and thresholds")
-    parser.add_argument("--json", action="store_true", help="include all aligned rows and line numbers")
+    output = parser.add_mutually_exclusive_group()
+    output.add_argument("--html", action="store_true", help="print a standalone HTML report")
+    output.add_argument("--json", action="store_true", help="include all aligned rows and line numbers")
     args = parser.parse_args()
     try:
         facts = {}
@@ -267,8 +212,13 @@ def main():
                 raise ValueError(f"{side.upper()} 日志，{exc}") from exc
         result = compare(*rows, facts, args.steps)
         result["streams"] = streams
-        output = json.dumps(result, allow_nan=False, ensure_ascii=False, indent=2)
-        print(output if args.json else report(result))
+        if args.html:
+            from charts import document
+            print(document(result))
+        elif args.json:
+            print(json.dumps(result, allow_nan=False, ensure_ascii=False, indent=2))
+        else:
+            print(report(result))
     except (OSError, ValueError, OverflowError) as exc:
         print(f"无法对比　{exc}", file=sys.stderr)
         return 2

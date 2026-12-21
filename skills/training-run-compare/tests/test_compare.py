@@ -191,6 +191,13 @@ class TestComparison(unittest.TestCase):
         self.assertEqual(r["grad_norm"]["state"], "insufficient")
         self.assertEqual(r["memory"]["state"], "insufficient")
 
+    def test_rank_view_is_not_assumed(self):
+        a, b = series(1), series(1)
+        a[0]["rank"], b[0]["rank"] = 0, 1
+        self.assertIn("rank_view", compare(a, b, facts())["comparability"]["missing"])
+        del a[0]["rank"]
+        self.assertEqual(compare(a, b, facts())["throughput"]["state"], "insufficient")
+
     def test_guards(self):
         for key, value in [("path_verified", False), ("precision", "fp32"), ("devices", 4),
                            ("hardware", "other"), ("workload", "unmatched"), ("controls", "changed")]:

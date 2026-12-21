@@ -32,6 +32,15 @@ python3 "$S/scripts/compare.py" "$E/base.txt" "$E/controlled.txt" --facts "$E/co
 | 样本也变了 | 10 → 8 秒 | 10,000 → 7,200 | **−10%**，无法归因到算子 |
 | 固定工作量 | 10 → 8 秒 | 10,000 → 10,000 | **+25%**，达到示例设定的 5% 目标 |
 
+想看曲线时，在同一个终端运行下面的命令，打开打印出的 HTML 文件。把鼠标移到数据点上，可以看到更新步、观测值和原始行号。
+
+```bash
+OUT=$(mktemp -d) &&
+python3 "$S/scripts/compare.py" "$E/base.txt" "$E/candidate.txt" \
+  --facts "$E/facts.json" --html > "$OUT/compare.html" &&
+echo "$OUT/compare.html"
+```
+
 换成自己的日志时可以先去掉 `--facts`。脚本会给出两侧共同更新的观测值、单侧缺步和缺少的证据。日志里的 `tps` 可能是单卡统计，不能直接当作全局有效吞吐。[日志格式和验收条件](skills/training-run-compare/references/inputs.md)
 
 ## 另外两个常见问题

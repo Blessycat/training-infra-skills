@@ -69,6 +69,11 @@ class Installation(unittest.TestCase):
             self.assertEqual(proc.returncode, 0, proc.stderr)
             self.assertEqual(json.loads(proc.stdout)["observed_throughput_change_pct"], 25)
 
+            html = call(skill / "scripts/compare.py", inputs / "base.txt", inputs / "controlled.txt",
+                        "--facts", inputs / "controlled.json", "--html")
+            self.assertEqual(html.returncode, 0, html.stderr)
+            self.assertIn("+25.00%", html.stdout)
+
     def test_profile_alone(self):
         with tempfile.TemporaryDirectory() as tmp:
             skill = shutil.copytree(SKILLS / "fsdp2-profile-analysis", Path(tmp) / "one skill")
