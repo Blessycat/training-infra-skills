@@ -1,0 +1,34 @@
+{
+  "segments": [
+    {
+      "device": 0,
+      "total_size": 1024,
+      "blocks": [
+        {
+          "size": 512,
+          "requested_size": 490,
+          "state": "active_allocated"
+        },
+        {
+          "size": 128,
+          "requested_size": 96,
+          "state": "active_awaiting_free"
+        },
+        {
+          "size": 384,
+          "state": "inactive"
+        }
+      ]
+    },
+    {
+      "device": 0,
+      "total_size": 256,
+      "blocks": [
+        {
+          "size": 256,
+          "state": "inactive"
+        }
+      ]
+    }
+  ]
+}

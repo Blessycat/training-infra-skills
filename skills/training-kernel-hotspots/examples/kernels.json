@@ -1,0 +1,43 @@
+{
+  "traceEvents": [
+    {
+      "ph": "X",
+      "cat": "kernel",
+      "name": "gemm",
+      "ts": 0,
+      "dur": 100,
+      "pid": 0,
+      "tid": 1,
+      "args": {
+        "device": 0,
+        "stream": 1
+      }
+    },
+    {
+      "ph": "X",
+      "cat": "kernel",
+      "name": "gemm",
+      "ts": 20,
+      "dur": 20,
+      "pid": 0,
+      "tid": 2,
+      "args": {
+        "device": 0,
+        "stream": 2
+      }
+    },
+    {
+      "ph": "X",
+      "cat": "kernel",
+      "name": "exchange",
+      "ts": 60,
+      "dur": 70,
+      "pid": 0,
+      "tid": 3,
+      "args": {
+        "device": 0,
+        "stream": 3
+      }
+    }
+  ]
+}

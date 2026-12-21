@@ -1,0 +1,49 @@
+{
+  "traceEvents": [
+    {
+      "name": "ProfilerStep#7",
+      "ts": 0,
+      "dur": 1000,
+      "pid": 45,
+      "tid": 9,
+      "ph": "X",
+      "cat": "user_annotation"
+    },
+    {
+      "name": "ProfilerStep#8",
+      "ts": 1000,
+      "dur": 1000,
+      "pid": 45,
+      "tid": 9,
+      "ph": "X",
+      "cat": "user_annotation"
+    },
+    {
+      "name": "enumerate(DataLoader)#_MultiProcessingDataLoaderIter.__next__",
+      "ts": 600,
+      "dur": 500,
+      "pid": 45,
+      "tid": 9,
+      "ph": "X",
+      "cat": "user_annotation"
+    },
+    {
+      "name": "DataLoader.__next__",
+      "ts": 700,
+      "dur": 100,
+      "pid": 45,
+      "tid": 9,
+      "ph": "X",
+      "cat": "user_annotation"
+    },
+    {
+      "name": "DataLoader.__next__",
+      "ts": 30,
+      "dur": 500,
+      "pid": 45,
+      "tid": 12,
+      "ph": "X",
+      "cat": "user_annotation"
+    }
+  ]
+}
