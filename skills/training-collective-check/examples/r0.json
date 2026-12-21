@@ -1,0 +1,38 @@
+{
+  "pg_config": {
+    "0": {
+      "desc": "default_pg",
+      "ranks": "[0, 1]"
+    }
+  },
+  "entries": [
+    {
+      "process_group": [
+        "0",
+        "default_pg"
+      ],
+      "collective_seq_id": 32,
+      "profiling_name": "nccl:all_reduce",
+      "input_sizes": [
+        [
+          16
+        ]
+      ],
+      "state": "completed"
+    },
+    {
+      "process_group": [
+        "0",
+        "default_pg"
+      ],
+      "collective_seq_id": 33,
+      "profiling_name": "nccl:all_reduce",
+      "input_sizes": [
+        [
+          8
+        ]
+      ],
+      "state": "started"
+    }
+  ]
+}

@@ -1,0 +1,4 @@
+interface:
+  display_name: "打包样本与标签检查"
+  short_description: "逐 token 检查序列打包后的标签错移、文档串接、填充监督和位置重置"
+  default_prompt: "用 $training-packing-check 检查打包后的样本，找出跨文档预测和 padding 上的监督。"
