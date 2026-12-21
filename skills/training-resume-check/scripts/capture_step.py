@@ -21,6 +21,8 @@ def record_step(path, model, optimizer, batch, *, boundary, resumed=False, micro
     import torch
 
     target = Path(path)
+    if target.suffix != ".json":
+        raise ValueError("Choose a new .json output for each rank")
     if target.exists() or target.is_symlink():
         raise FileExistsError(target)
     if type(boundary) is not int or boundary < 0 or type(microstep) is not int or microstep < 0:

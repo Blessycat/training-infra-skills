@@ -67,3 +67,11 @@ class Allocator(unittest.TestCase):
         self.assertEqual(event["requested_bytes"], 1536*2**20)
         self.assertEqual(event["free_bytes"], 9*2**20)
         self.cli(path, "--device", 1, code=2)
+
+    def test_history_survives_missing_segment_list(self):
+        self.example["segments"] = []
+        self.source.write_bytes(pickle.dumps(self.example))
+        before = self.cli(self.source)["before"]
+        self.assertIsNone(before["totals"])
+        self.assertIsNone(before["history"]["retained_window_active_peak"])
+        self.assertEqual(before["history"]["oom"][0]["requested_bytes"], 4096)

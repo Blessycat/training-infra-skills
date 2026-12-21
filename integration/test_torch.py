@@ -142,6 +142,12 @@ class TorchOutputs(unittest.TestCase):
         data = self.cli("training-resume-check", *args)
         self.assertEqual(data["status"], "recorded_state_match", data)
         self.assertIn("optimizer", data["after"]["matches"])
+        state = torch.load(files[1], weights_only=True)
+        state["model_state_dict"] = state.pop("model")
+        state["optimizer_state_dict"] = state.pop("optimizer")
+        torch.save(state, files[1])
+        alias = self.cli("training-resume-check", *files[:2])
+        self.assertEqual(alias["status"], "recorded_state_match")
         self.opt.param_groups[0]["lr"] = 0.5
         torch.save(self.state(2), files[3])
         result = self.cli("training-resume-check", *args)

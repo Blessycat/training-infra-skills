@@ -140,6 +140,7 @@ def flight(path, group):
         seen[rank] = source.resolve()
         groups.update(doc["pg_config"])
         loaded[source.resolve()] = doc
+
     def one_group(target):
         specs = [f"{rank}={file}" for rank, file in sorted(seen.items()) if target in loaded[file]["pg_config"]]
         if not specs:
@@ -162,16 +163,19 @@ def flight(path, group):
             continue
         by_group[target] = item
         differences.extend(dict(group=target, **row) for row in item["differences"])
+        if item["pending_ranks"]:
+            details.append(f"组 {target}　完成进度待复核的 Rank {item['pending_ranks'][:12]}")
         if item["differences"] or item["incomplete"] or item["missing_ranks"]:
             details.append(f"组 {target} {item['description']}　{item['summary']}　{item['details'][0]}")
     if not by_group:
         raise ValueError("没有可分析的进程组，请核实转储版本及组定义")
     checked = sum(item["checked"] for item in by_group.values())
+    pending_groups = [name for name, item in by_group.items() if item["pending_ranks"]]
     return dict(group="全部", groups=by_group, rejected=rejected, differences=differences, checked=checked,
+                pending_groups=pending_groups,
                 summary=f"读取 {len(seen)} 份转储，分析 {len(by_group)} 组，跳过 {len(rejected)} 组，"
-                        f"完整配对 {checked} 个序号，发现 {len(differences)} 项差异。",
+                        f"完整配对 {checked} 个序号，发现 {len(differences)} 项差异，{len(pending_groups)} 组完成进度待复核。",
                 details=details[:30])
-
 
 
 def analyze(args):
@@ -188,7 +192,8 @@ def analyze(args):
         else:
             details.append("各进程独立报告，不判定全局先后")
         for e in run["events"][:32]:
-            label = f"Rank {e['rank']}" if e["rank"] is not None else f"local_rank {e['local_rank']}"
+            label = (f"Rank {e['rank']}" if e["rank"] is not None else
+                     f"local_rank {e['local_rank']}" if e["local_rank"] is not None else "进程未知")
             details.append(f"{label}　{e['kind']}　{e['time'] or '时间未知'}　{logs.where(e)}　最近步号 {e['last_step']}")
         if not run["events"]:
             warnings.append("没有匹配到已知异常，无法证明作业正常")

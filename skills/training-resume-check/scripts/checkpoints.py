@@ -106,8 +106,10 @@ class State:
             if section:
                 self.add(section + "." + key, value, section=section)
             elif isinstance(value, dict) and key in SECTION and value:
+                group = SECTION[key]
+                prefix = group if group in {"model", "optimizer", "scheduler", "scaler"} else key
                 for item, part in value.items():
-                    self.add(f"{key}.{item}", part, section=SECTION[key])
+                    self.add(f"{prefix}.{item}", part, section=group)
             else:
                 self.add(key, value)
 
@@ -123,7 +125,8 @@ class State:
         index = folder / "model.safetensors.index.json"
         files = {}
         if index.is_file():
-            mapping = json.loads(safe_child(index, folder).read_text(encoding="utf-8")).get("weight_map")
+            doc = json.loads(safe_child(index, folder).read_text(encoding="utf-8"))
+            mapping = doc.get("weight_map") if isinstance(doc, dict) else None
             if not isinstance(mapping, dict) or not mapping:
                 raise ValueError("Safetensors 索引缺少 weight_map")
             for name, relative in mapping.items():
@@ -168,6 +171,8 @@ def read(path, max_entry_mib):
     result = State(path)
     if not 1 <= max_entry_mib <= 65536:
         raise ValueError("--max-entry-mib 超出范围")
+    if not path.exists():
+        raise ValueError(f"输入路径不存在 {path}")
     if path.name == ".metadata" or path.suffix == ".distcp":
         path = path.parent
     if path.name == "trainer_state.json":

@@ -73,6 +73,10 @@ def main():
     parser.add_argument("--step", type=int, help="Full profiler Step ID, required for --cluster")
     args = parser.parse_args()
     try:
+        if (args.directory.is_dir() and not args.cluster and args.scope == "capture" and
+                all(value is None for value in (args.start, args.end, args.rank, args.step, args.origin_ns,
+                                                  args.group_map, args.layer_map, args.rank_timing))):
+            args.inspect = True
         trace_options = any(x is not None for x in (args.pid, args.start_us, args.end_us, args.overlap_pid))
         if args.directory.is_file():
             import trace_markers

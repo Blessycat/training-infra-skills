@@ -168,6 +168,11 @@ class Library(unittest.TestCase):
         self.assertEqual(len(copies), 2)
         self.assertEqual(copies[0].read_bytes(), copies[1].read_bytes())
 
+    def test_typed_state_digests_are_identical(self):
+        copies = list(SKILLS.glob("*/scripts/state_digest.py"))
+        self.assertEqual(len(copies), 2)
+        self.assertEqual(copies[0].read_bytes(), copies[1].read_bytes())
+
     def test_all_entrypoints(self):
         self.assertEqual(len(toolbox.NATIVE), 11)
         self.assertEqual(set(toolbox.NATIVE), {p.name for p in SKILLS.iterdir() if p.is_dir()})

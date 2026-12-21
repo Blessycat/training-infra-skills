@@ -108,7 +108,7 @@ def observe(path, attempt):
             row = logs.metric_line(meta, line)
             if row and any(k in row for k in ("loss", "grad_norm", "step_s", "tps")):
                 metrics += 1
-                key = (file, row["rank"], row["local_rank"])
+                key = (file, row["rank"], row["local_rank"], row["attempt"])
                 if key in streams and row["step"] < streams[key]["last_step"]:
                     raise ValueError(f"{file} 步号回退，请选择同一次启动的日志")
                 current = streams.setdefault(key, dict(first=row, count=0))
@@ -221,9 +221,18 @@ def analyze(args):
             for item in recipe["blockers"]:
                 (warnings if recipe.get("file_only") else issues).append(item["field"] + " " + item["reason"])
             warnings.extend(f"{i['field']} {i['reason']}" for i in recipe["unverified"] if i["field"] != "short_run")
-            details.append(f"按 {world} 个进程计算的批量　{recipe['batch']}")
+            mesh = recipe.get("mesh")
+            if mesh:
+                details.append(f"全局进程 {world}，独立数据副本 {mesh['dp']}，TP {mesh['tp']}，CP {mesh['cp']}，"
+                               f"PP {mesh['pp']}，EP {mesh['ep']}")
+            for key, label in (("global_samples", "全局样本数"), ("global_slots", "全局 token 槽位"),
+                               ("accumulation", "每次更新的梯度累积次数")):
+                if recipe["batch"].get(key) is not None:
+                    details.append(f"{label}　{recipe['batch'][key]}")
         else:
             warnings.append("未发现支持的批量配置或并行参数")
+    if args.devices is not None and args.devices < 1:
+        raise ValueError("--devices 需要正整数")
     if args.accounting:
         if not args.job:
             raise ValueError("--accounting 需要 --job，对应 sacct JobIDRaw")

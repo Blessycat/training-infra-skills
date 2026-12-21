@@ -61,12 +61,32 @@ def extract(data, group):
         seq = integer(item.get("collective_seq_id"), "collective_seq_id")
         observed.setdefault(seq, []).append(dict(index=index, op=name, sizes=item.get("input_sizes"),
                                                     dtypes=item.get("input_dtypes"), state=item.get("state"),
-                                                    record_id=item.get("record_id")))
+                                                    record_id=item.get("record_id"), pg_id=item.get("pg_id")))
     return members, desc, observed, ignored
+
+
+def progress(data, seqs):
+    # pg_config keys are group names. pg_status is keyed by the local process-group id.
+    ids = {str(row["pg_id"]) for rows in seqs.values() for row in rows if row.get("pg_id") is not None}
+    pg_id = next(iter(ids)) if len(ids) == 1 else None
+    statuses = data.get("pg_status")
+    status = statuses.get(pg_id) if isinstance(statuses, dict) and pg_id is not None else None
+
+    def latest(field):
+        raw = status.get("last_" + field + "_collective") if isinstance(status, dict) else None
+        return int(raw) if str(raw).isdecimal() else None
+
+    queued, done = latest("enqueued"), latest("completed")
+    outstanding = sorted(seq for seq, rows in seqs.items() if len(rows) == 1
+                         and rows[0]["state"] in ("scheduled", "started") and (done is None or seq > done))
+    return dict(local_pg_id=pg_id, last_enqueued=queued, last_started=latest("started"), last_completed=done,
+                completion_behind=queued > done if queued is not None and done is not None else None,
+                outstanding_count=len(outstanding), first_outstanding=outstanding[0] if outstanding else None)
 
 
 def analyze(args):
     views, paths, identity, ignored = {}, set(), None, 0
+    progress_by_rank = {}
     for arg in args.dumps:
         tag, _, filename = arg.partition("=")
         rank, path = integer(int(tag), "rank"), Path(filename).resolve()
@@ -81,6 +101,7 @@ def analyze(args):
         identity = (members, desc)
         ignored += count
         views[rank] = seqs
+        progress_by_rank[rank] = progress(data, seqs)
         paths.add(path)
     if not views:
         raise ValueError("选定的组没有进程记录")
@@ -111,12 +132,17 @@ def analyze(args):
     first = issues[0] if issues else None
     details = [f"未覆盖的 Rank {missing}，缺失或不唯一的序号 {incomplete[:12]}，忽略 P2P {ignored} 条"]
     details.append(f"各进程最后可见 completed 序号 {last_completed}")
+    pending = sorted(rank for rank, state in progress_by_rank.items()
+                     if state["completion_behind"] or state["outstanding_count"])
+    if pending:
+        details.append(f"转储时仍有待确认完成的通信，Rank {pending[:20]}。未据此判定阻塞原因")
     if first:
         for rank, op in first["calls"].items():
             details.append(f"Rank {rank} entries[{op['index']}]　{op['op']}　{op['sizes']}")
     if sizes_unknown:
         details.append(f"缺少形状记录的 AllReduce 序号 {sizes_unknown[:12]}")
-    return dict(summary=(f"第一个可见不符在序号 {first['seq']}，{first['kind']}。" if first else
+    return dict(progress=progress_by_rank, pending_ranks=pending,
+                summary=(f"第一个可见不符在序号 {first['seq']}，{first['kind']}。" if first else
                          f"完整配对 {checked} 个序号，未发现可确认的不符。"),
                 details=details, missing_ranks=missing, incomplete=incomplete, ignored_p2p=ignored,
                 members=members, description=desc, last_completed=last_completed, unknown_shapes=sizes_unknown, checked=checked, differences=issues)

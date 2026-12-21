@@ -141,10 +141,16 @@ def snapshot(path, device, args):
     if not isinstance(segments, list) or not all(isinstance(s, dict) for s in segments):
         raise ValueError("需要 PyTorch 分配器快照中的 segments")
     devices = {integer(s.get("device"), "device") for s in segments}
+    traces = data.get("device_traces") if isinstance(data, dict) else None
+    history_devices = {i for i, items in enumerate(traces) if items} if isinstance(traces, list) else set()
     if device is None:
-        if len(devices) != 1:
-            raise ValueError(f"请用 --device 指定一个设备，可见 {sorted(devices)}")
-        device = next(iter(devices))
+        devices_found = devices | history_devices
+        if len(devices_found) != 1:
+            raise ValueError(f"请用 --device 指定一个设备，可见 {sorted(devices_found)}")
+        device = next(iter(devices_found))
+    if device not in devices and device in history_devices:
+        return dict(source=str(path), device=device, totals=None, active_sites=[], active_bytes_without_frames=None,
+                    history=history(data, device, None))
     totals = measure(path, device, data)
     return dict(source=str(path), device=device, totals=totals, **summarize(data, device, args.top))
 
@@ -174,14 +180,18 @@ def analyze(args):
         labels = {"reserved": "分配器保留", "active_allocated": "活跃", "active_awaiting_free": "等待释放",
                   "inactive": "全部空闲", "inactive_whole": "整段空闲", "inactive_mixed": "活跃段内空闲",
                   "largest_inactive": "最大单个空闲块"}
-        if after:
+        if after and before["totals"] and after["totals"]:
             delta = {k: after["totals"][k] - v for k, v in before["totals"].items()}
-        for key, label in labels.items():
-            details.append(f"{label} {before['totals'][key]:,}" + (f"　变化 {delta[key]:+,}" if delta else ""))
+        if before["totals"]:
+            for key, label in labels.items():
+                details.append(f"{label} {before['totals'][key]:,}" + (f"　变化 {delta[key]:+,}" if delta else ""))
         for record in (before, after):
             if record is None:
                 continue
-            details.append(f"{record['source']}　无分配栈的活跃字节 {record['active_bytes_without_frames']:,}")
+            if record["totals"] is None:
+                warnings.append(f"{record['source']} 只有历史记录，无法核对保留段和活跃字节")
+            else:
+                details.append(f"{record['source']}　无分配栈的活跃字节 {record['active_bytes_without_frames']:,}")
             for site in record["active_sites"]:
                 details.append(f"{site['bytes']:,} 字节　{site['state']}　{' ← '.join(site['frames'][:3])}")
             for item in record["history"]["oom"][-args.top:]:

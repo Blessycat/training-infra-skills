@@ -89,6 +89,8 @@ def analyze(args):
         details.append("缺失字段　" + "、".join(missing))
     if incompatible:
         details.append("核实恢复模式与并行规模，不能机械配对同号 Rank。")
+    if any("weights_before" in item and item["weights_before"] == item.get("weights_after") for item in (a, b)):
+        details.append("至少一侧的权重摘要前后相同，调用优化器不能证明参数实际改变")
     return dict(loaded=loaded, progress=progress, update=update, missing=missing, differences=differences,
                 details=details, summary=f"加载 {words[loaded]}，进度 {words[progress]}，下一次更新 {words[update]}。")
 

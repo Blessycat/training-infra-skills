@@ -112,7 +112,7 @@ def analyze(args):
         raise ValueError("更新后状态或补充日志必须两侧同时提供")
     if args.boundary is not None and args.boundary < 0:
         raise ValueError("训练边界应为非负整数")
-    if a.suffix == ".json" and a.name != "trainer_state.json" and not args.logs:
+    if a.is_file() and a.suffix == ".json" and a.name != "trainer_state.json" and not args.logs:
         if args.after_a or args.log_a:
             raise ValueError("单步采集记录已经包含更新前后的状态")
         result = resume.analyze(args)

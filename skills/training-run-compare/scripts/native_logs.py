@@ -118,9 +118,13 @@ def lines(path):
             loc = LOCAL.search(line[:200])
             rank = int(label[1]) if label else file_rank
             time = STAMP.search(line[:150])
+            number = re.search(r"\battempt\s*[:=]\s*(\d+)", line, re.I)
+            row_attempt = int(number[1]) if number else attempt
+            if attempt is not None and row_attempt != attempt:
+                raise ValueError(f"{path}:{n} 尝试编号与目录不一致")
             if label and file_rank is not None and rank != file_rank:
                 raise ValueError(f"{path}:{n} 进程标记与文件名不一致")
-            yield dict(file=str(path), line=n, attempt=attempt, rank=rank,
+            yield dict(file=str(path), line=n, attempt=row_attempt, rank=rank,
                        local_rank=int(loc[1] or loc[2]) if loc else local,
                        time=time[0] if time else None), line
 
@@ -161,12 +165,12 @@ def structured(obj, meta):
             row[k] = value
     for k, value in obj.items():
         key = KEYS.get(k, k)
-        if key in FIELDS or key in {"step_ms", "step_s", "step_time"}:
+        if key in FIELDS or key in {"step_ms", "step_s"}:
             if value is None:
                 continue
-            field = "step_s" if key in {"step_ms", "step_time"} else key
-            if key == "step_time":  # A bare time without a specified unit is not a measurement.
-                continue
+            field = "step_s" if key == "step_ms" else key
+            if field in row:
+                raise ValueError(f"{meta['file']} 的 {field} 对应多个值")
             num = scalar(value)
             row[field] = num / 1000 if key == "step_ms" and finite(num) else num
     if obj.get("phase") in ("warmup", "steady", "eval", "validation"):
@@ -186,14 +190,11 @@ def metric_line(meta, line):
     if not step or re.search(r"\b(?:validation|evaluation|eval_loss|eval loss)\b", line, re.I):
         return None
     row = dict(meta, step=int(step[1].replace(",", "")))
-    attempt = re.search(r"\battempt\s*[:=]\s*(\d+)", line, re.I)
-    if attempt:
-        if row["attempt"] is not None and int(attempt[1]) != row["attempt"]:
-            raise ValueError(f"{meta['file']} 尝试编号与目录冲突")
-        row["attempt"] = int(attempt[1])
     for found in METRIC.finditer(line):
         key = found.lastgroup or next(k for k in FIELDS if found[k] is not None)
         if key == "memory_gib" and "gib" not in (found[0] + line[found.end():found.end()+4]).lower():
+            continue
+        if key == "loss" and re.search(r"(?:aux|router|balancing|z|moe|validation|eval)[ _-]+$", line[:found.start()], re.I):
             continue
         if key in row:
             raise ValueError(f"{meta['file']}:{meta['line']} 指标 {key} 重复，无法消除歧义")

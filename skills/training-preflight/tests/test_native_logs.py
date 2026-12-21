@@ -61,3 +61,12 @@ class Logs(unittest.TestCase):
         log.write_text("step=3 loss=0\nstep=3 loss=2\n")
         with self.assertRaises(ValueError):
             logs.one(log)
+
+    def test_interleaved_attempt_and_aux_loss(self):
+        log = self.root / "merged.log"
+        log.write_text("[rank0] attempt=0 step=8 lm loss: 2.0 | load balancing loss: 0.002\n"
+                       "[rank0] attempt=1 step=8 lm loss: 2.1 | z loss: 0.01\n")
+        with self.assertRaises(ValueError):
+            logs.one(log)
+        self.assertEqual(logs.one(log, attempt=1)[0]["loss"], 2.1)
+        self.assertEqual(logs.one(log, attempt=0)[0]["loss"], 2.0)

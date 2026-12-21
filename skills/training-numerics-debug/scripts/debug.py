@@ -46,9 +46,13 @@ def inspect(args):
         row = event["observed"]
         context = " ".join(f"{k}={row[k]}" for k in ("lr", "loss_scale", "skipped", "clip") if k in row)
         last = event["previous"]
-        details.append(f"{logs.where(row)}　Rank {row['rank']} step {row['step']} "
+        who = f"Rank {row['rank']}" if row["rank"] is not None else "进程未标注"
+        details.append(f"{logs.where(row)}　{who} step {row['step']} "
                        f"{event['metric']}={event['value']} {event['kind']}，"
                        f"上次有限值所在步 {last['step'] if last else '未知'}　{context}")
+    if not flags:
+        for item in series[:12]:
+            details.append(f"{item['file']}　可见步 {item['first_step']} 至 {item['last_step']}，共 {item['records']} 条")
     if args.absolute is None and args.factor is None:
         warnings.append("未设置尖刺阈值，仅检查可见的非有限值")
     warnings.append("按文件、进程和重启独立判断，区间平均或稀疏打印只能约束异常出现的范围")

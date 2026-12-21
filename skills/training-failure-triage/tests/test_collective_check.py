@@ -49,3 +49,23 @@ class CollectiveCheckTests(unittest.TestCase):
         row["pg_config"]["0"]["ranks"] = [1, 0]
         p.write_text(json.dumps(row))
         self.invoke("--group", 0, f"0={EXAMPLE / 'r0.json'}", f"1={p}", code=2)
+
+    def test_status_uses_local_pg_id(self):
+        file = self.tmp / "rank0.json"
+        data = json.loads((EXAMPLE / "r0.json").read_text())
+        for item in data["entries"]:
+            item["pg_id"] = 9
+        data["pg_status"] = {
+            "0": {"last_enqueued_collective": 200, "last_completed_collective": 200},
+            "9": {"last_enqueued_collective": "33", "last_completed_collective": "32",
+                  "last_started_collective": "-1"}}
+        file.write_text(json.dumps(data))
+        r = self.invoke("--group", 0, f"0={file}")
+        self.assertEqual(r["progress"]["0"]["last_completed"], 32)
+        self.assertIsNone(r["progress"]["0"]["last_started"])
+        self.assertEqual(r["pending_ranks"], [0])
+        self.assertEqual(r["progress"]["0"]["first_outstanding"], 33)
+        data["entries"][0]["pg_id"] = 8
+        file.write_text(json.dumps(data))
+        r = self.invoke("--group", 0, f"0={file}")
+        self.assertIsNone(r["progress"]["0"]["last_completed"])

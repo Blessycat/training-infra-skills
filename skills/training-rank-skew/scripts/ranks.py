@@ -4,6 +4,7 @@ import csv
 from decimal import DecimalException
 import gzip
 import math
+from statistics import median
 from pathlib import Path
 import re
 import zlib
@@ -88,6 +89,10 @@ def durations(data, ranks, args):
     repeated = [dict(rank=r, signal="longer_step" if len(ranks) >= 3 else "pair_delta", steps=ids)
                 for r, ids in hits.items() if len(ids) >= args.min_steps]
     details = [f"Rank {e['rank']}　{e['signal']}　Step {e['steps'][:16]}" for e in repeated]
+    for rank in ranks[:12]:
+        vals = [data[rank][s]["us"] for s in complete]
+        if vals:
+            details.append(f"Rank {rank}　观察 {len(vals)} 步，中位数 {median(vals):.2f} µs，最大 {max(vals):.2f} µs")
     if len(ranks) == 2:
         details.append("只有两个进程，仅描述两侧差值，不判定异常进程")
     if len(complete) < args.min_steps:
