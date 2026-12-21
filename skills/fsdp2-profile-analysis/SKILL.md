@@ -1,6 +1,6 @@
 ---
 name: fsdp2-profile-analysis
-description: 离线分析 PyTorch FSDP2 或 TorchTitan 训练的性能采集。用户给出 Ascend Profiler 导出、整步 CSV 或 torch.profiler Chrome Trace，想查某个 Step 为什么慢、AllGather 和 ReduceScatter 属于哪一层、参数预取是否及时、梯度同步、跨卡差异或两轮性能变化时使用。不启动训练。
+description: 离线分析 PyTorch FSDP2 或 TorchTitan 训练的性能采集。用户给出 Ascend Profiler 导出、整步 CSV 或 torch.profiler Chrome Trace，想查某个 Step 为什么慢、AllGather 和 ReduceScatter 属于哪一层、参数预取是否及时、梯度同步、跨卡差异或两轮采集的性能变化时使用。若输入是训练日志，目标是核对有效吞吐与改动收益，优先使用 training-run-compare。不启动训练。
 ---
 
 # FSDP2 训练性能分析
@@ -11,7 +11,7 @@ description: 离线分析 PyTorch FSDP2 或 TorchTitan 训练的性能采集。�
 
 - 昇腾采集先运行 `python3 "$S/scripts/analyze_profile.py" "$RUN" --inspect`。核实一轮采集、Rank、Step 和数据类型。优先用用户给的步号，以下示例编号要替换。Profiler Step、前反向微步、优化器更新可能不同。只有一次采集时，结论限定在该窗口。
 - 有 DB 时运行 `python3 "$S/scripts/analyze_profile.py" "$RUN" --rank 0 --step 7 > "$OUT/analysis.json"`。需要子窗口、整步 CSV、多卡、A/B、Trace 或历史回放时，按[命令与输入条件](references/commands.md)选择入口。CLI 失败时先查错误，不渲染空文件或复用旧结果。
-- 读 `validation`、`metrics`、`segments` 和 `micro_steps`。先交代整窗，再看完整前反向。优化器调用之间的长间隔单列，结合日志解释。裁切按区间交集，保留跨边界的通信尾部。只有 CSV 不切子窗，只有 Host 标记不给设备占比。口径有疑问时查[统计方法](references/methodology.md)。
+- 读 `validation`、`metrics`、`segments` 和 `micro_steps`。先交代整窗，再看完整前反向。优化器调用之间的长间隔单列，结合日志解释。裁切按区间交集，保留跨边界的通信尾部。承接实验对比时，先核对作业重试编号和更新步到采集步的时间映射。没有对应证据时只描述独立采集，不归因到那次改动。只有 CSV 不切子窗，只有 Host 标记不给设备占比。口径有疑问时查[统计方法](references/methodology.md)。
 
 ## 回答用户问的那一层
 

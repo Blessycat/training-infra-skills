@@ -19,3 +19,22 @@ ASCEND_PROFILER_OUTPUT/
 *.nsys-rep
 *.pftrace
 .env
+
+# Real jobs, traces and local credentials do not belong in public examples.
+*.log
+*.out
+*.err
+*.ndjson
+*.ckpt
+*.safetensors
+*.pkl
+*.pickle
+*.npz
+.env.*
+runs/
+checkpoints/
+wandb/
+# Explicitly allow the three hand-written synthetic input files.
+!skills/training-preflight/examples/slots.json
+!skills/training-run-compare/examples/facts.json
+!skills/training-run-compare/examples/controlled.json

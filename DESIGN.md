@@ -1,12 +1,32 @@
-# fsdp-skills 的边界
+# 训练 Infra 工程师的 Skill 工具箱
 
-这个仓库面向排查分布式训练性能的工程师。第一件要做好的事，是拿到一份 profile 后，能从一次慢 Step 一直查到 FSDP 参数组的某次通信。当前只发布一个 [fsdp2-profile-analysis](skills/fsdp2-profile-analysis/SKILL.md)。
+一个训练改动通常要回答三个问题。开跑前要知道配方是否自洽，跑完要知道实际收益，遇到异常还要追到训练代码和设备事件。每个问题都有独立的输入和能验收的结果，所以保留三个入口。可以从任意一项开始。
 
-### 为什么保留一个入口
+| 用户的问题 | 本仓负责的部分 | 交给其他工具或工程师 |
+| --- | --- | --- |
+| 如何设计和启动实验 | [训前检查](skills/training-preflight/SKILL.md)核对配置、数据和短训证据 | 目标仓实现模型和加载器，运行平台负责启动和调度 |
+| 换一版实现有什么影响 | [两轮对比](skills/training-run-compare/SKILL.md)按更新、有效工作量和控制条件比较 | 训练团队定义精度、成本与稳定性要求，决定是否扩大试验 |
+| 慢在通信、计算还是别处 | [FSDP2 分析](skills/fsdp2-profile-analysis/SKILL.md)给出窗口、设备事件和模块关联 | 结合后端通信工具和目标实现验证可疑路径 |
+| 数值变化、故障恢复和合入评审 | [排查与恢复流程](workflows/recovery.md)列出先后次序、反例与待补材料 | 逐算子比对、现场处置和保存加载仍使用相应框架或[上游专项工具](catalog/README.md) |
 
-“这次反向卡在哪里”往往要先分开前反向和更新，再看通信组、模块、预取，最后回到其他 Rank 查谁先到达。中间换一次窗口，结论就可能变。把这几步放在同一次分析中，能让报告里的每个数字回到同一份采集、同一个 Rank 和同一条时间轴。
+## 目录之间的约定
 
-用户无需预先知道问题出在预取、梯度同步还是专家通信。逐层归因、预取、跨卡比较共用这一个入口。只有任务有了独立的输入、权限和验收条件时，才值得新增 Skill。举例来说，启动训练采集要操作集群，修改并行配置做吞吐实验要控制变量并能回滚。这两件事都留在当前只读分析的范围外。
+- `skills/<name>/` 独立安装。入口写在 `SKILL.md`，确定的计算由 `scripts/` 实现，按需查阅 `references/`。各自保留可公开的合成输入和 `tests/`。不依赖另一个 Skill 的私有 Python 模块。
+- `workflows/` 记录工程师如何在多个工具间传递证据。交接包含作业与尝试编号、Rank 与更新窗口、固定条件与工作量、带单位的原始证据位置和剩余疑问。
+- `catalog/` 提供外部实现的原文、许可链接和适用条件。不自动安装依赖。外部工具需要设备、网络或写入权限时，先核对当前任务授权。
+- 根目录的 [walkthrough.py](examples/walkthrough.py) 只演示合成任务，不接受训练数据。各 Skill 的入口可单独调用。没有总控服务或永久状态。
+- 目录级 [tests](tests) 负责验证公开示例、独立安装和跨工具边界。命令行输出写到标准输出，诊断错误写到标准错误。不同入口的退出码语义见各自说明。
+
+独立问题、有代表性的输入和能推翻错误结论的反例齐全，再考虑增加入口。只有后端字段不同，就先加到现有读取逻辑。多项结果足以支持结论时，把操作顺序写成工作示例。
+
+## 两项容易混淆的对比
+
+- 两套训练日志里谁完成同样工作更快，交给 `training-run-compare`。观察值、实验条件和验收目标分别列出。两份输入里的 Step 30 可能属于不同尝试，不能自动合并。
+- 两份采集里同一 Rank 的通信差多少，交给 `fsdp2-profile-analysis` 的 `step_summary.py`。端到端收益需要额外核实同一工作量和实际路径。若无法对齐采集步和更新步，两份结论应并列保留。
+
+## FSDP2 内部结构
+
+逐层归因、预取、梯度同步和跨卡差异共用一份事件及窗口。把这些计算放在同一入口，便于复查报告里的分母和关联证据。
 
 ### 代码按证据分工
 
@@ -22,16 +42,12 @@
 
 例如，将来要支持另一种设备，先在读取层说明哪些是框架范围、哪些是设备事件、如何从一端追到另一端。如果只有 Host 标记，就先提供 Host 级视图。等到有可复查的设备轨道和事件关联，再开放设备占比和逐模块分析。保持既有命令、JSON 字段的语义及旧报告可读性。
 
-### 怎样判断改动有效
-
-在仓库根目录运行以下测试。
+## 回归检查
 
 ```bash
-python3 -B -m unittest discover -s skills/fsdp2-profile-analysis/tests -v
+python3 -B scripts/check.py
 ```
 
-除了数字算对，还要检验能否在证据变少时收回结论。拿掉设备拷出任务，层名和 AG 时间应当保留，设备间隔应当缺失。把两个设备事件指向同一个连接，自动归因应当放弃。补上可信映射后，能定位的通信会增加，整步耗时应当保持不变。
+[GitHub Actions](.github/workflows/check.yml) 在 Python 3.9、3.12 和 3.14 的 CPU 环境执行相同命令。Python 3.9 跳过需要 tomllib 的 TOML 用例。每个 Skill 的测试使用独立解释器。测试合成配置、日志和采集，不拉起分布式训练。新增检查同时准备一个反例，例如移除设备连线时收回归因、改变有效 token 时收回提速声明、只剩配置时收回短训通过判断。
 
-公开测试只使用合成数据。接入新版本时，在有权限的环境里用同一轮原始导出复核整步汇总，并抽查下发与拷出的连线。真实 trace、配置和报告都留在仓库之外。
-
-[验收题与预期结果](skills/fsdp2-profile-analysis/references/evaluation.md) · [统计方法](skills/fsdp2-profile-analysis/references/methodology.md) · [实现依据](skills/fsdp2-profile-analysis/references/sources.md)
+[训前检查验收](skills/training-preflight/references/evaluation.md) · [对照实验验收](skills/training-run-compare/references/evaluation.md) · [性能采集验收](skills/fsdp2-profile-analysis/references/evaluation.md) · [统计方法](skills/fsdp2-profile-analysis/references/methodology.md)
