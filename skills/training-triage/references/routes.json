@@ -14,11 +14,11 @@
     "name": "training-triage",
     "title": "按现象和材料选择工具",
     "domain": "navigation",
-    "ask": "训练突然超时，我只有各 Rank 日志，应该先查什么？",
+    "ask": "根据训练任务和已有记录选择分析工具，并说明必要的输入条件。",
     "needs": "问题描述，可附材料类型或单个文件",
     "demo": {
       "path": "scripts/route.py",
-      "args": "\"训练突然超时，我只有各 Rank 日志，应该先查什么？\""
+      "args": "\"核对样本消费记录\" --kind samples"
     }
   },
   "skills": [
@@ -27,8 +27,8 @@
       "domain": "launch",
       "title": "开跑前检查",
       "kind": "recipe",
-      "needs": "运行配置、并行规模，可加首批和短训记录",
-      "ask": "8 卡里有两路 TP，配置里的全局 batch 对得上吗？首批有多少标签参与训练？",
+      "needs": "生效配置与进程数，可附实际更新记录",
+      "ask": "核对训练配置、全局批量与梯度累积，列出短训待验证项。",
       "terms": [
         "全局batch",
         "全局批量",
@@ -44,8 +44,7 @@
         "首批有多少标签",
         "torchtitan配置"
       ],
-      "action": "确认实际启动进程和卡数",
-      "next": "training-launch-audit",
+      "action": "按实际并行分组和批量单位核对计算结果。框架专属规则只在匹配配置版本时适用",
       "demo": {
         "path": "examples/demo.py",
         "args": ""
@@ -57,7 +56,7 @@
       "title": "Slurm 与 torchrun 启动核对",
       "kind": "sbatch",
       "needs": "含 srun 与 torchrun 的 Slurm 脚本",
-      "ask": "帮我看这个 sbatch 为什么申请了 16 张卡却拉起 128 个进程，只做静态检查。",
+      "ask": "核对 Slurm 资源请求与 torchrun 启动的进程数。",
       "terms": [
         "sbatch",
         "torchrun",
@@ -67,8 +66,7 @@
         "启动进程",
         "拉起128个进程"
       ],
-      "action": "按实际进程数重算并行组和批量",
-      "next": "training-preflight",
+      "action": "根据调度结果核对实际任务放置和设备分配",
       "demo": {
         "path": "scripts/launch.py",
         "args": "\"$S/examples/launch.sbatch\" --devices-per-node 8"
@@ -80,7 +78,7 @@
       "title": "权重分片与索引核对",
       "kind": "safetensors",
       "needs": "safetensors 索引和同目录下的分片",
-      "ask": "核对这份权重索引。哪些分片没到齐，有没有索引和文件头对不上的张量？",
+      "ask": "校验 safetensors 权重索引、文件头与分片完整性。",
       "terms": [
         "safetensors",
         "权重索引",
@@ -91,8 +89,7 @@
         "漏了哪片",
         "缺分片"
       ],
-      "action": "文件齐全后用一次实际更新核验恢复",
-      "next": "training-resume-check",
+      "action": "需要验证续训时，另取恢复后的更新记录核对",
       "demo": {
         "path": "scripts/shards.py",
         "args": "\"$S/examples/model.safetensors.index.json\""
@@ -104,7 +101,7 @@
       "title": "提交到首次更新耗时拆解",
       "kind": "sacct",
       "needs": "sacct -P，可追加首批和首次更新的时间",
-      "ask": "从提交到首次更新到底等在哪里？分别算排队时间和分配资源后的卡时。",
+      "ask": "拆分排队时间、作业启动时间与首次更新前的资源占用。",
       "terms": [
         "sacct",
         "排队时间",
@@ -117,8 +114,7 @@
         "等资源",
         "首步很慢"
       ],
-      "action": "如果耗时集中在首批，检查数据准备",
-      "next": "training-input-stalls",
+      "action": "按有时间标记的相邻阶段拆解耗时，缺失的里程碑保留未知",
       "demo": {
         "path": "scripts/startup.py",
         "args": "\"$S/examples/accounting.txt\" --job 42 --devices 8"
@@ -127,10 +123,10 @@
     {
       "name": "training-sample-audit",
       "domain": "data",
-      "title": "逐更新样本守恒检查",
+      "title": "训练样本消费核对",
       "kind": "samples",
-      "needs": "两份按更新和 DP 分片记录的样本 ID",
-      "ask": "查两份消费记录的第一个样本不守恒窗口，分清只有顺序变化和重复漏样本。",
+      "needs": "单份或两份消费记录，提供样本 ID 或数量",
+      "ask": "按更新和统计区间核对样本消费次数、身份和分片分配。",
       "terms": [
         "样本守恒",
         "重复样本",
@@ -142,37 +138,121 @@
         "样本重复",
         "漏了样本",
         "样本消费",
-        "样本id"
+        "样本id",
+        "采样覆盖",
+        "样本覆盖",
+        "重复采样",
+        "少读",
+        "多读",
+        "样本次数",
+        "样本计数",
+        "样本数",
+        "检查样本",
+        "核对样本",
+        "漏读",
+        "采样次数",
+        "样本遗漏",
+        "消费记录",
+        "采样器",
+        "跨样本重复",
+        "样本分配",
+        "样本标识",
+        "消费的样本",
+        "样本是否重复",
+        "样本缺失",
+        "数据重复",
+        "重复消费",
+        "数据漏读",
+        "样本及次数",
+        "样本丢失",
+        "数据覆盖",
+        "sample id",
+        "sample count",
+        "dataset coverage"
       ],
-      "action": "ID 相同但有效 token 变化时看标签",
-      "next": "training-packing-check",
+      "action": "核对采样策略、记录覆盖及样本标识。缺少 ID 时只比较数量",
       "demo": {
         "path": "scripts/samples.py",
         "args": "\"$S/examples/a.jsonl\" \"$S/examples/b.jsonl\" --dp-a 2 --dp-b 2"
       }
     },
     {
+      "name": "training-batch-check",
+      "domain": "data",
+      "title": "训练批次校验",
+      "kind": "batch",
+      "needs": "每行一个批次的 JSONL、字段定义与批量轴，可选损失掩码",
+      "ask": "核对批次结构、输入与目标的批量维度，统计空值及有效目标。",
+      "terms": [
+        "批次结构",
+        "批次校验",
+        "批次检查",
+        "检查批次",
+        "批次形状",
+        "批量维度",
+        "批量轴",
+        "输入维度",
+        "输入字段",
+        "标签形状",
+        "特征和标签",
+        "监督数量",
+        "有效监督",
+        "有效目标",
+        "有效token变化",
+        "有效token变少",
+        "有效token减少",
+        "标签校验",
+        "检查标签",
+        "损失掩码",
+        "loss_mask",
+        "loss mask",
+        "缺失值",
+        "空值",
+        "空批次",
+        "batch shape",
+        "batch维度",
+        "标签错位",
+        "标签移位",
+        "字段缺失",
+        "标签不匹配",
+        "监督量",
+        "检查训练数据",
+        "数据校验",
+        "批次数据"
+      ],
+      "action": "对照输入定义和损失函数，定位第一个字段或形状不一致的处理阶段",
+      "demo": {
+        "path": "scripts/batch.py",
+        "args": "\"$S/examples/batches.jsonl\" --field features --target labels --mask valid"
+      }
+    },
+    {
       "name": "training-packing-check",
       "domain": "data",
-      "title": "打包样本与标签检查",
+      "title": "因果语言模型的序列边界检查",
       "kind": "packs",
-      "needs": "样本打包后 token、标签与序列边界",
-      "ask": "检查打包后的样本，找出跨文档预测和 padding 上的监督。",
+      "needs": "明确采用独立文档边界的因果语言模型输入、标签和 cu_seqlens",
+      "ask": "按序列打包边界检查跨文档预测、标签移位和填充区域。",
       "terms": [
+        "序列打包",
         "cu_seqlens",
-        "packing",
-        "跨文档",
-        "跨样本",
-        "打包后的样本",
+        "跨文档预测",
+        "跨文档标签",
+        "文档边界",
         "打包标签",
-        "padding上",
-        "标签错位",
+        "打包边界",
+        "序列边界",
+        "packing",
+        "packed sequence",
         "串样",
+        "位置重置",
         "标签移位",
-        "位置重置"
+        "padding",
+        "标签错位",
+        "最后一个token",
+        "填充区域"
       ],
-      "action": "修复边界后重新核对全局工作量",
-      "next": "training-run-compare",
+      "action": "按实际移位约定复核文档边界，注意力隔离需单独验证",
       "demo": {
         "path": "scripts/packing.py",
         "args": "\"$S/examples/packs.jsonl\" --labels shifted --reset-positions"
@@ -184,21 +264,26 @@
       "title": "异步 RL 轨迹消费核对",
       "kind": "rollouts",
       "needs": "带轨迹 ID、组和策略版本的生成及消费事件",
-      "ask": "重启后哪些轨迹重复消费，哪些还在途，策略版本差了几轮？",
+      "ask": "核对 RL 轨迹的生成、消费次数和策略版本差异。",
       "terms": [
-        "轨迹",
         "策略滞后",
         "策略版本",
-        "重复消费",
         "rollout重放",
         "过期rollout",
         "在途奖励",
         "rollout消费",
         "policy lag",
-        "grpo分组"
+        "grpo分组",
+        "rl轨迹",
+        "轨迹消费",
+        "消费轨迹",
+        "轨迹重放",
+        "轨迹重复",
+        "轨迹会不会",
+        "rollout",
+        "轨迹的生成"
       ],
-      "action": "按已提交消费划定恢复边界",
-      "next": "training-resume-check",
+      "action": "根据算法的重放、分组和策略滞后约定判断是否异常",
       "demo": {
         "path": "scripts/rollouts.py",
         "args": "\"$S/examples/events.jsonl\" --group-size 2 --max-lag 1 --max-uses 1"
@@ -209,8 +294,8 @@
       "domain": "correctness",
       "title": "Loss 与梯度尖刺定位",
       "kind": "metrics",
-      "needs": "单条指标 CSV 或 run-compare 输出的 JSON",
-      "ask": "检查这条梯度曲线，哪一步最先超过历史窗口，基线中有没有混入异常值？",
+      "needs": "单次训练的标量序列或训练对比报告",
+      "ask": "按训练阶段定位 loss 或梯度范数首次异常的观测点。",
       "terms": [
         "loss跳",
         "loss尖刺",
@@ -224,10 +309,26 @@
         "loss突增",
         "loss暴涨",
         "loss曲线",
-        "出现nan"
+        "出现nan",
+        "训练尖刺",
+        "loss异常",
+        "loss异常检查",
+        "loss升高",
+        "loss飙升",
+        "loss发散",
+        "loss突然",
+        "loss非有限",
+        "loss变成nan",
+        "梯度异常",
+        "梯度爆炸",
+        "梯度非有限",
+        "梯度溢出",
+        "nan检测",
+        "loss波动",
+        "gradnorm",
+        "loss突然变大"
       ],
-      "action": "取第一个异常步及前一正常步的对齐切片",
-      "next": "training-numerics-diff",
+      "action": "先核对统计口径、记录连续性和异常前后的更新状态，保留未经验证的原因",
       "demo": {
         "path": "scripts/spikes.py",
         "args": "\"$S/examples/metrics.csv\" --metric grad_norm --history 3 --factor 4"
@@ -239,7 +340,7 @@
       "title": "前向、反向与更新数值比对",
       "kind": "tensors",
       "needs": "同一输入的前向、梯度或更新切片 JSONL",
-      "ask": "核对相同样本的逐层数值，前向通过后哪一个反向梯度先出现偏差？",
+      "ask": "定位相同输入下前向、反向或更新的第一处数值偏差。",
       "terms": [
         "逐层数值",
         "首个偏差",
@@ -256,8 +357,7 @@
         "反向不一致",
         "第一处偏差"
       ],
-      "action": "回到两轮日志检查是否传播到更新",
-      "next": "training-run-compare",
+      "action": "在最后一致与首个偏差之间核对输入、调用顺序和精度约定",
       "demo": {
         "path": "scripts/numeric.py",
         "args": "\"$S/examples/ref.jsonl\" \"$S/examples/new.jsonl\" --atol 1e-5 --rtol 1e-4"
@@ -268,8 +368,8 @@
       "domain": "reliability",
       "title": "多进程训练故障排查",
       "kind": "rank-logs",
-      "needs": "同次作业各 Rank 的日志，已知时钟关系",
-      "ask": "看这几份日志，最早能确认的异常在哪里？哪些 Rank 只报了后续超时？",
+      "needs": "同一次运行的进程日志，可选时钟同步信息",
+      "ask": "按进程定位最早报错，核对退出与后续超时的顺序。",
       "terms": [
         "最早报错",
         "谁先报",
@@ -288,8 +388,7 @@
         "哪张卡先",
         "哪一张卡先"
       ],
-      "action": "先处理本地异常。只见超时时再核对集合通信",
-      "next": "training-collective-check",
+      "action": "时间不可比时保留各自的进程内顺序，按首个可见异常选择对应记录",
       "demo": {
         "path": "scripts/triage.py",
         "args": "0=\"$S/examples/rank0.txt\" 1=\"$S/examples/rank1.txt\" --world-size 2 --clocks-aligned"
@@ -301,7 +400,7 @@
       "title": "集合通信序列核对",
       "kind": "flight-recorder",
       "needs": "逐 Rank 的 PyTorch Flight Recorder JSON 与组 ID",
-      "ask": "找出这些 Rank 第一个集合通信调用不一致的序号，判断是否缺少对端。",
+      "ask": "对齐 Flight Recorder 中同一进程组的通信序列。",
       "terms": [
         "flight recorder",
         "flight_recorder",
@@ -315,8 +414,7 @@
         "集合通信不一致",
         "缺少对端"
       ],
-      "action": "按最早不一致的序号找相邻主机日志",
-      "next": "training-failure-triage",
+      "action": "核对最早可配对差异附近的调用栈、进程退出与日志时间线",
       "demo": {
         "path": "scripts/collectives.py",
         "args": "--group 0 0=\"$S/examples/r0.json\" 1=\"$S/examples/r1.json\""
@@ -328,7 +426,7 @@
       "title": "断点续训核验",
       "kind": "resume",
       "needs": "相同边界的连续与恢复运行状态摘要",
-      "ask": "比较连续训练和恢复后的下一次更新，权重加载成功是否足以确认续训正确？",
+      "ask": "核对断点续训的加载状态、数据进度和下一次更新。",
       "terms": [
         "断点续训",
         "续训正确",
@@ -343,8 +441,7 @@
         "重启后loss",
         "恢复的第一步"
       ],
-      "action": "从恢复后的第一批开始核对样本",
-      "next": "training-sample-audit",
+      "action": "区分状态加载、数据游标和参数更新，按最早不一致项继续核对",
       "demo": {
         "path": "scripts/resume.py",
         "args": "\"$S/examples/continuous.json\" \"$S/examples/resumed.json\""
@@ -356,7 +453,7 @@
       "title": "DataLoader 取数区间分析",
       "kind": "trace",
       "needs": "含 ProfilerStep 与取数事件的 PyTorch Trace",
-      "ask": "这个 Trace 里哪一步在主线程取下一批数据上花得最久？",
+      "ask": "按训练步统计 DataLoader 取数时间及主线程覆盖范围。",
       "terms": [
         "dataloader",
         "取数",
@@ -368,8 +465,7 @@
         "next(data",
         "喂数"
       ],
-      "action": "核对同一窗口的设备活动",
-      "next": "training-kernel-hotspots",
+      "action": "用同一时间基准的设备活动核实主线程取数与设备空闲是否重叠",
       "demo": {
         "path": "scripts/loader.py",
         "args": "\"$S/examples/input.json\""
@@ -381,7 +477,7 @@
       "title": "多流 Kernel 热点与重叠",
       "kind": "trace",
       "needs": "含 kernel 和设备号的 Chrome Trace",
-      "ask": "把 Trace 中耗时最大的设备内核列出来，扣掉其他内核同时执行的部分再排一次。",
+      "ask": "按累计耗时、重叠和独占区间统计 Kernel 热点。",
       "terms": [
         "kernel热点",
         "内核热点",
@@ -395,8 +491,7 @@
         "耗时最大的算子",
         "cuda kernel"
       ],
-      "action": "把热点放回计算与通信的重叠窗口",
-      "next": "fsdp2-profile-analysis",
+      "action": "回到目标设备的时间线，核对算子调用、输入形状和并发区间",
       "demo": {
         "path": "scripts/kernels.py",
         "args": "\"$S/examples/kernels.json\" --device 0"
@@ -408,7 +503,7 @@
       "title": "CUDA 分配器快照核对",
       "kind": "cuda-memory",
       "needs": "CUDA 分配器分段 JSON，可加第二个时点",
-      "ask": "显存为什么还占着？把活跃分配、待释放和空闲分开，比较两次快照。",
+      "ask": "区分 CUDA 分配器的活跃、待释放和可复用内存。",
       "terms": [
         "显存快照",
         "cuda快照",
@@ -422,8 +517,7 @@
         "活跃分配",
         "显存占用"
       ],
-      "action": "联系报错时点、进程和内存请求验证",
-      "next": "training-failure-triage",
+      "action": "结合分配失败时的请求大小、进程与设备峰值核对",
       "demo": {
         "path": "scripts/memory.py",
         "args": "\"$S/examples/memory.json\" --device 0"
@@ -435,7 +529,7 @@
       "title": "多步快慢 Rank 排查",
       "kind": "step-csv",
       "needs": "三个以上同角色 Rank 的 step_trace_time.csv",
-      "ask": "几张卡里有一张通信特别短，它真是最快的吗？按相同步号看这种现象是否重复。",
+      "ask": "对照同一角色的多步耗时，识别持续的 Rank 偏斜。",
       "terms": [
         "快慢卡",
         "慢卡",
@@ -451,8 +545,7 @@
         "哪张卡慢",
         "拖慢全组"
       ],
-      "action": "按异常步和正常步核对设备事件和下发",
-      "next": "fsdp2-profile-analysis",
+      "action": "对照异常步与正常步的主机、计算和通信记录，避免仅按等待时间判定",
       "demo": {
         "path": "scripts/skew.py",
         "args": "0=\"$S/examples/r0.csv\" 1=\"$S/examples/r1.csv\" 2=\"$S/examples/r2.csv\" --ranks 0,1,2 --min-extra-us 1000 --min-steps 2"
@@ -464,7 +557,7 @@
       "title": "MoE 专家与设备负载核对",
       "kind": "experts",
       "needs": "逐专家路由数、丢弃数与 EP 映射 CSV",
-      "ask": "这个 MoE 层的热专家是否真的把负载压到某张卡上？",
+      "ask": "按逻辑专家和设备核对 MoE 专家负载及丢弃量。",
       "terms": [
         "热专家",
         "专家负载",
@@ -474,11 +567,9 @@
         "丢token",
         "ep不均",
         "专家分布",
-        "moe负载",
-        "负载压到"
+        "moe负载"
       ],
-      "action": "先找到负载集中的 EP Rank，再对照整步耗时",
-      "next": "training-rank-skew",
+      "action": "按实际专家映射和通信组核对设备耗时",
       "demo": {
         "path": "scripts/balance.py",
         "args": "\"$S/examples/router.csv\" --experts 4 --ep 2 --tokens 100 --top-k 2"
@@ -490,7 +581,7 @@
       "title": "NCCL 通信基线对照",
       "kind": "nccl-tests",
       "needs": "两次 nccl-tests v4 格式的 -J JSON",
-      "ask": "看两份 nccl-tests 结果。相同包大小的 busbw 掉了多少，结果校验有没有开？",
+      "ask": "按消息大小和执行模式比较 nccl-tests 通信带宽。",
       "terms": [
         "nccl-tests",
         "busbw",
@@ -498,11 +589,9 @@
         "扫包",
         "all_reduce_perf",
         "通信基线",
-        "包大小",
         "nccl带宽"
       ],
-      "action": "回到训练时间线核对真实消息和暴露时间",
-      "next": "fsdp2-profile-analysis",
+      "action": "在实际训练中核对通信组、消息大小、触发频次和可见等待",
       "demo": {
         "path": "scripts/sweep.py",
         "args": "\"$S/examples/before.json\" \"$S/examples/after.json\""
@@ -513,8 +602,8 @@
       "domain": "performance",
       "title": "FSDP2 逐层通信与预取",
       "kind": "trace",
-      "needs": "带框架标记的设备 Trace 或昇腾采集，整步可用 CSV",
-      "ask": "这一层 AllGather 花了 13 ms，有几毫秒没被计算盖住？是提前发起的吗？",
+      "needs": "FSDP2 的设备和框架事件，或整步 CSV",
+      "ask": "按 FSDP2 模块核对通信归属、计算重叠和预取时机。",
       "terms": [
         "fsdp",
         "allgather",
@@ -529,8 +618,7 @@
         "通信暴露",
         "all-gather"
       ],
-      "action": "用已对齐的两轮训练更新验证收益",
-      "next": "training-run-compare",
+      "action": "用同一训练窗口的参数组、设备事件和真实更新耗时核对收益",
       "demo": {
         "path": "examples/make_demo.py",
         "args": "--report"
@@ -546,7 +634,7 @@
       "title": "对照实验验收",
       "kind": "run-pair",
       "needs": "两轮训练日志，可加固定条件和验收目标",
-      "ask": "步时短了两秒，两轮的有效吞吐和 loss 还能直接比吗？",
+      "ask": "比较两轮训练的有效吞吐、显存与数值变化。",
       "terms": [
         "两轮日志",
         "两轮训练",
@@ -566,8 +654,7 @@
         "吞吐上升",
         "吞吐回退"
       ],
-      "action": "若工作量不一致，查样本和监督",
-      "next": "training-sample-audit",
+      "action": "按两轮相同的工作量单位核实可比性，不能确认时保留原始观测",
       "demo": {
         "path": "scripts/compare.py",
         "args": "\"$S/examples/base.txt\" \"$S/examples/candidate.txt\" --facts \"$S/examples/facts.json\""
@@ -579,7 +666,7 @@
       "title": "强弱扩展与卡时效率",
       "kind": "scaling",
       "needs": "各档卡数、试验编号、工作量与耗时 CSV",
-      "ask": "从 8 卡扩到 32 卡，速度涨了多少？每百万有效 token 的卡时变了吗？",
+      "ask": "核对强扩展和弱扩展效率、吞吐与单位成本。",
       "terms": [
         "扩容效率",
         "扩展效率",
@@ -594,8 +681,7 @@
         "扩展性",
         "多机效率"
       ],
-      "action": "用长训事件账单核算实际产出",
-      "next": "training-goodput",
+      "action": "确认对照条件和每档工作量，使用多次独立实验衡量波动",
       "demo": {
         "path": "scripts/scaling.py",
         "args": "\"$S/examples/sweep.csv\" --mode strong --base 8"
@@ -607,7 +693,7 @@
       "title": "长训练有效产出与重算成本",
       "kind": "ledger",
       "needs": "分配卡数、有效提交与重算区间 CSV",
-      "ask": "把排队、重算和保存都算进去，这次长任务每百万有效 token 到底用了多少卡时？",
+      "ask": "统计训练有效产出、排队、保存和失败重算的卡时成本。",
       "terms": [
         "重算成本",
         "有效产出",
@@ -623,8 +709,7 @@
         "重算的token",
         "作废的token"
       ],
-      "action": "重算多时核实保存点和恢复策略",
-      "next": "training-resume-check",
+      "action": "依据最终保留的更新和资源占用区间复核重算开销",
       "demo": {
         "path": "scripts/goodput.py",
         "args": "\"$S/examples/segments.csv\""
@@ -636,7 +721,7 @@
       "title": "训练改动与验证证据评审",
       "kind": "diff",
       "needs": "统一 diff，可加指定版本的测试证据清单",
-      "ask": "检查这份训练改动，哪些行为有测试证据，哪些还需要在真实设备验证？",
+      "ask": "评审训练补丁，核对当前代码版本的验证证据。",
       "terms": [
         "补丁",
         "改动评审",
@@ -652,8 +737,7 @@
         "diff文件",
         "提速声明"
       ],
-      "action": "宣称提速时补同工作量的受控对照",
-      "next": "training-run-compare",
+      "action": "针对实际改动补充缺失的测试与设备执行证据",
       "demo": {
         "path": "scripts/review.py",
         "args": "\"$S/examples/change.diff\" --revision demo-v2 --claim-speed --evidence \"$S/examples/evidence.json\""

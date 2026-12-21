@@ -52,7 +52,9 @@ def detect(path):
             ("flight-recorder", ("pg_config", "entries")), ("safetensors", ("weight_map",)),
             ("packs", ("cu_seqlens", "labels")), ("trace", ("traceEvents",)),
             ("cuda-memory", ("blocks", "total_size")), ("resume", ("next_update", "boundary")),
-            ("samples", ("update", "dp", "ids")), ("rollouts", ("event", "id", "policy")),
+            ("samples", ("update", "ids")), ("samples", ("update", "count")),
+            ("batch", ("features", "labels")), ("batch", ("input_ids", "labels")),
+            ("rollouts", ("event", "id", "policy")),
             ("tensors", ("input_id", "values", "slot")), ("nccl-tests", ("nccl_version", "results")),
         ):
             if set(required) <= keys:
@@ -83,6 +85,25 @@ def presence(skill, base):
     return "not_found"
 
 
+def applicable(skill, query, kind, named):
+    """Keep implementation-specific checks behind explicit evidence of their scope."""
+    if named:
+        return True
+    if skill["name"] == "training-packing-check":
+        markers = r"(?:packing|packedsequence|序列打包|打包|拼接|cu_seqlens)"
+        if re.search(r"(?:没有|没|无需|不|未|关闭|禁用|无|without|no)(?:开启|启用|使用|用|做|涉及|支持|开)?" + markers, query):
+            return False
+        if kind == "packs" or "cu_seqlens" in query:
+            return True
+        return bool(re.search(markers, query) and re.search(
+            r"序列边界|文档|串样|标签|填充|padding|位置重置|移位|最后一个token|跨样本预测", query))
+    if skill["name"] == "fsdp2-profile-analysis":
+        if re.search(r"(?:没有|没|未|不|非|无|without|no)(?:启用|使用|用|涉及)?fsdp", query):
+            return False
+        return "fsdp" in query
+    return True
+
+
 def dispatch(question, kind=None, base=None, domain=None):
     query = normalize(question)
     choices = []
@@ -95,6 +116,8 @@ def dispatch(question, kind=None, base=None, domain=None):
         if kind and kind not in [skill["kind"], *skill.get("kinds", [])]:
             continue
         if ext and not kind and not named:
+            continue
+        if not applicable(skill, query, kind, named):
             continue
         known.append(skill)
         hits = [term for term in skill["terms"] if normalize(term) in query]
@@ -111,7 +134,7 @@ def dispatch(question, kind=None, base=None, domain=None):
                     else known if kind else [])
         return dict(summary="还不能选定工具。请补充一个现象和已有材料的类型。",
                     details=[s["name"] + "　" + s["needs"] for s in possible] or
-                            ["例如说明是所有进程超时、单层通信偏慢，还是两轮有效吞吐有差异。"],
+                            ["请说明要核对的指标、现有文件和实际使用的训练框架或数据处理方式。"],
                     kind=kind, recommended=None, candidates=[s["name"] for s in possible])
     _, skill, hits = choices[0]
     name, ext = skill["name"], "path" in skill
@@ -121,10 +144,10 @@ def dispatch(question, kind=None, base=None, domain=None):
     if ext:
         notes.extend(["上游元数据　" + status + "，依赖、版本、运行权限需另查", ORIGIN + skill["path"]])
     else:
-        notes.extend(["示例　" + skill["ask"], "后续　" + skill["action"] + " → " + skill["next"]])
+        notes.append("核验　" + skill["action"])
     return dict(summary=("[msagent 可选] " if ext else "[本仓] ") + name + "　" + skill["title"],
                 details=notes, recommended=name, kind=kind, reason=reason, needs=skill["needs"],
-                provider="msagent" if ext else "native", availability=status, next=skill.get("next"),
+                provider="msagent" if ext else "native", availability=status, next=None, action=skill.get("action"),
                 source=ORIGIN + skill["path"] if ext else None,
                 alternatives=[s["name"] for _, s, _ in choices[1:4]])
 

@@ -1,0 +1,4 @@
+interface:
+  display_name: "训练批次校验"
+  short_description: "检查输入字段、批量维度、缺失值、非有限值及有效监督数量"
+  default_prompt: "用 $training-batch-check 核对批次结构、输入与目标的批量维度，统计空值及有效目标。"

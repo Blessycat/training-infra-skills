@@ -1,4 +1,4 @@
 interface:
   display_name: "异步 RL 轨迹消费核对"
   short_description: "核对异步强化学习的 rollout、分组、策略版本和已提交训练更新，识别重复消费、缺生产记录、未完成分组和策略滞后"
-  default_prompt: "用 $training-rl-rollout-audit 重启后哪些轨迹重复消费，哪些还在途，策略版本差了几轮？"
+  default_prompt: "用 $training-rl-rollout-audit 核对 RL 轨迹的生成、消费次数和策略版本差异。"

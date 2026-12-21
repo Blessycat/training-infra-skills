@@ -1,4 +1,4 @@
 interface:
   display_name: "Loss 与梯度尖刺定位"
   short_description: "从 TensorBoard 标量导出、逐步指标 CSV 或两轮对比报告中找首个 NaN、Inf 或偏离历史中位数的尖刺"
-  default_prompt: "用 $training-loss-spike 检查这条梯度曲线，哪一步最先超过历史窗口，基线中有没有混入异常值？"
+  default_prompt: "用 $training-loss-spike 按训练阶段定位 loss 或梯度范数首次异常的观测点。"

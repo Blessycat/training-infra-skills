@@ -64,3 +64,4 @@ wandb/
 !skills/training-scaling/examples/sweep.csv
 !skills/training-triage/examples/scenarios.json
 !skills/training-triage/references/routes.json
+!skills/training-batch-check/examples/batches.jsonl

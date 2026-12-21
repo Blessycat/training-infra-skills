@@ -1,4 +1,4 @@
 interface:
   display_name: "FSDP2 训练性能分析"
   short_description: "从采集记录定位到具体模块，检查通信重叠、预取时机和跨卡差异"
-  default_prompt: "用 $fsdp2-profile-analysis 看这次采集，找出最值得查的通信，确认它属于哪一层以及预取是否及时。"
+  default_prompt: "用 $fsdp2-profile-analysis 按 FSDP2 模块核对通信归属、计算重叠和预取时机。"

@@ -116,7 +116,7 @@
     "guard": "校验失败的档位不计算性能收益。"
   },
   {
-    "question": "这层的 AllGather 是预取吗？它和计算重叠了多久？",
+    "question": "FSDP2 的这层 AllGather 是否预取，和计算重叠了多久？",
     "kind": "trace",
     "expected": "fsdp2-profile-analysis",
     "avoid": "training-kernel-hotspots",
@@ -145,5 +145,59 @@
     "expected": "training-change-review",
     "avoid": "training-run-compare",
     "guard": "旧版本通过不能证明新版本已测试。"
+  },
+  {
+    "question": "我有一份样本消费记录，想看每轮哪些样本重复。",
+    "expected": "training-sample-audit",
+    "avoid": "training-packing-check",
+    "guard": "单次可统计记录。重复不自动等于采样错误。"
+  },
+  {
+    "question": "有放回采样，查看样本 ID 的重复次数。",
+    "expected": "training-sample-audit",
+    "avoid": "training-packing-check",
+    "guard": "保留采样次数和策略约定。"
+  },
+  {
+    "question": "图片分类任务，检查批次中输入和标签的批量维度。",
+    "expected": "training-batch-check",
+    "avoid": "training-packing-check",
+    "guard": "不假设标签移位或文档边界。"
+  },
+  {
+    "question": "查损失掩码和有效监督数量。",
+    "expected": "training-batch-check",
+    "avoid": "training-packing-check",
+    "guard": "先核实损失定义和忽略值。"
+  },
+  {
+    "question": "检查跨样本重复读取。",
+    "expected": "training-sample-audit",
+    "avoid": "training-packing-check",
+    "guard": "样本重复与文档边界无关。"
+  },
+  {
+    "question": "目标字段出现空值和标签错位。",
+    "expected": "training-batch-check",
+    "avoid": "training-packing-check",
+    "guard": "只依据明确给出的目标字段和维度。"
+  },
+  {
+    "question": "梯度范数突然飙升，定位异常更新。",
+    "expected": "training-loss-spike",
+    "avoid": "training-packing-check",
+    "guard": "先查数值曲线和统计口径。"
+  },
+  {
+    "question": "没有用 packing，我想检查标签。",
+    "expected": "training-batch-check",
+    "avoid": "training-packing-check",
+    "guard": "否定语境不启用专项。"
+  },
+  {
+    "question": "分词后核对 cu_seqlens 与标签移位。",
+    "expected": "training-packing-check",
+    "avoid": "training-batch-check",
+    "guard": "已有明确的多序列边界约定。"
   }
 ]

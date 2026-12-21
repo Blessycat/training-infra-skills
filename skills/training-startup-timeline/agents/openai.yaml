@@ -1,4 +1,4 @@
 interface:
   display_name: "提交到首次更新耗时拆解"
   short_description: "拆解排队、资源就绪、进程启动、首批数据和首次优化器更新的等待，用 Slurm sacct 或应用时间记录区分排队与占卡空等"
-  default_prompt: "用 $training-startup-timeline 从提交到首次更新到底等在哪里？分别算排队时间和分配资源后的卡时。"
+  default_prompt: "用 $training-startup-timeline 拆分排队时间、作业启动时间与首次更新前的资源占用。"

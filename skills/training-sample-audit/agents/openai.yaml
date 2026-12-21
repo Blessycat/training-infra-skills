@@ -1,4 +1,4 @@
 interface:
   display_name: "训练样本消费核对"
-  short_description: "核对样本数量、身份和出现次数，区分记录缺失、采样规则与实际差异"
-  default_prompt: "用 $training-sample-audit 核对训练样本消费记录。说明统计范围和采样规则，区分数量、身份与顺序变化。"
+  short_description: "核对样本数量、身份和出现次数，区分记录缺失和实际差异"
+  default_prompt: "用 $training-sample-audit 按更新和统计区间核对样本消费次数、身份和分片分配。"

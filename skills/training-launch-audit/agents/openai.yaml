@@ -1,4 +1,4 @@
 interface:
   display_name: "Slurm 与 torchrun 启动核对"
   short_description: "只读解析 sbatch 脚本，核对资源请求、srun 任务数、torchrun 节点数与每节点进程数"
-  default_prompt: "用 $training-launch-audit 帮我看这个 sbatch 为什么申请了 16 张卡却拉起 128 个进程，只做静态检查。"
+  default_prompt: "用 $training-launch-audit 核对 Slurm 资源请求与 torchrun 启动的进程数。"

@@ -1,4 +1,4 @@
 interface:
   display_name: "分布式长训前检查"
   short_description: "核对并行分组、每步工作量、样本监督和短训证据，指出阻塞项与待验证风险"
-  default_prompt: "用 $training-preflight 看看这份配置能否开长训。请分开讲已发现的冲突、仍需短训验证的风险和最小验证动作，先不要启动作业。"
+  default_prompt: "用 $training-preflight 核对训练配置、全局批量与梯度累积，列出短训待验证项。"
