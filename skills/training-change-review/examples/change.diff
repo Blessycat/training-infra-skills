@@ -1,0 +1,6 @@
+diff --git a/train/expert.py b/train/expert.py
+--- a/train/expert.py
++++ b/train/expert.py
+@@ -10,1 +10,1 @@
+-    return reference(x)
++    return fused_expert(x)

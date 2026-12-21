@@ -1,0 +1,4 @@
+devices,trial,units,seconds,controls,unit
+8,a,1000000,100,recipe-a,token
+16,a,1000000,60,recipe-a,token
+32,a,1000000,50,recipe-a,token

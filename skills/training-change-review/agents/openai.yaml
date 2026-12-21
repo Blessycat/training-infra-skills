@@ -1,0 +1,4 @@
+interface:
+  display_name: "训练改动与验证证据评审"
+  short_description: "读取统一 diff，按模型、数据、并行、内核和恢复风险生成补测清单，核对证据的版本与覆盖范围"
+  default_prompt: "用 $training-change-review 检查这份训练改动，哪些行为有测试证据，哪些还需要在真实设备验证？"
