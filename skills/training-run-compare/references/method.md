@@ -10,6 +10,7 @@
 
 ## 方法来源
 
+- [TorchTitan 的指标实现](https://github.com/pytorch/torchtitan/blob/78e711b483c3bdd2085d59c6f399cd03500f328e/torchtitan/observability/metrics.py)区分训练和验证日志，tps 是设备视角的统计量。
 - [TorchTitan-NPU 的训练日志分析](https://github.com/cann-framework/torchtitan-npu/blob/d658d78ee900f62f73255f75e302ee9eedc50ac1/.agents/skills/training-log-visualization/SKILL.md) 与[解析及对齐示例](https://github.com/cann-framework/torchtitan-npu/blob/d658d78ee900f62f73255f75e302ee9eedc50ac1/.agents/skills/training-log-visualization/scripts/train_log_plot.py#L81-L225)启发了按共同步比较。这里按进程和重试分开，保留来源行，重复更新不会覆盖。
 - [NeMo Megatron Bridge 的 MoE 优化流程](https://github.com/NVIDIA-NeMo/Megatron-Bridge/blob/a89b593f49059f0ec0213fdaeac072c6b545c12d/skills/nemo-mbridge-perf-moe-optimization-workflow/SKILL.md)提示先检查路由语义与工作量，再尝试解释性能变化。具体硬件参数不在本工具的假设里。
 

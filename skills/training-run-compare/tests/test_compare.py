@@ -51,6 +51,15 @@ class TestLogs(unittest.TestCase):
         rows, _ = self.load("aux_loss step: 10 indexer loss: 100\nstep: 10 loss: 1\n")
         self.assertEqual(rows[0]["line"], 2)
 
+    def test_validation_is_not_an_update(self):
+        log = ("[rank0] step: 10 loss: 1.5 grad_norm: 0.25 memory: 20.02GiB(44.0%) "
+               "tps: 1,234 tflops: 700.72 mfu: 67.25%\n"
+               "[rank0] \x1b[33mvalidate step: 10  \x1b[32mloss: 1.7  memory: 18GiB(20%)  tps: 250\n")
+        rows, meta = self.load(log)
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["loss"], 1.5)
+        self.assertEqual(meta["segments"], [0])
+
     def test_retry_or_duplicate_never_overwrites(self):
         data = "step: 30 loss: 1\nstep: 30 loss: 2\n"
         with self.assertRaisesRegex(ValueError, "attempt"):

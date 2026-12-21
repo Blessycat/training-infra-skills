@@ -18,7 +18,7 @@ python3 "$S/scripts/compare.py" "$S/examples/base.txt" "$S/examples/candidate.tx
 
 - `elapsed_time_per_step` 需要 s 或 ms。单独成行时只接到上一行同 Rank、同区段、尚未计时的更新。进程交错或夹杂其他日志时不会向前搜索。`seconds` 表示本次更新的秒数。
 - 日志的 `tps` 可能是单卡吞吐或打印区间的统计值。脚本只展示它，不乘以卡数。`memory` 读取 GiB 数字，最大值也只代表记录中的观测。
-- `effective_tokens`、`phase` 和 `attempt` 是可选扩展字段。不要假定框架原生打印它们。`aux_loss step:` 不作为主 loss。
+- `effective_tokens`、`phase` 和 `attempt` 是可选扩展字段。不要假定框架原生打印它们。跳过 `validate step:`、`validation step:`、`eval step:` 和 `aux_loss step:`。
 - 有多个进程时用 `--rank-a 0 --rank-b 0`。没有标记的单进程文件不要加 Rank 参数。多进程混写且标记缺失时先按来源拆分。独立文件的 Rank 不必同号，但要确认是相同统计视角。
 - 显式 `attempt` 内步号必须递增。未标注时每个 Rank 从区段 0 开始，步号不增就开新段，要求显式选择，例如 `--attempt-a 0 --attempt-b 1`。区段是候选边界，重复打印也可能分段。
 

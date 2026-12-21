@@ -1,0 +1,19 @@
+{
+  "parallelism": {
+    "data_parallel_replicate_degree": 1,
+    "data_parallel_shard_degree": -1,
+    "tensor_parallel_degree": 2,
+    "context_parallel_degree": 2,
+    "pipeline_parallel_degree": 1,
+    "expert_parallel_degree": 4,
+    "enable_sequence_parallel": true,
+    "num_pp_microbatches": 1
+  },
+  "training": {
+    "num_tokens_per_microbatch_per_dp_rank": 4096,
+    "num_tokens_per_train_step": 16384
+  },
+  "comm": {
+    "backend": "default"
+  }
+}

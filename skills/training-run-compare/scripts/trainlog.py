@@ -99,7 +99,7 @@ def text_fields(line):
 def parse_line(line):
     line = ANSI.sub("", line)
     names = {m.lower() for m in METRIC.findall(line)}
-    if not names or re.search(r"\baux_loss\s+step\s*:", line, re.I):
+    if not names or re.search(r"\b(?:aux_loss|validate|validation|eval)\s+step\s*[:=]", line, re.I):
         return None
     if not STEP.search(line) and names != {"elapsed_time_per_step"}:
         return None
