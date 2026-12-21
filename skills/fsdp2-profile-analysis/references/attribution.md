@@ -67,3 +67,11 @@
 - `backward_compute_end_ns` 可选。用设备上已核验的对应反向计算终点。`rs_exclusive_tail_ns` 只统计本窗口内、该点之后、与该 RS 单独匹配的官方未掩盖区间。不能把反向收尾全算成优化器开销。
 - `fsdp2.exposure` 单位为 ns。`linked_ns + other_or_unlinked_ns + shared_ns + unmatched_ns` 必须等于全窗未掩盖通信。`micro_exposure` 在每个完整微步内同样守恒。跨微步按交集切分。AG、RS 两列仅含已关联的独占暴露，零值不意味着没有通信。
 - `attribution` 以去重后的组和算子为单位。同组同名两个实例并发时，组级可能独占，实例级仍为共享。两张表描述同一批时间，不能相加。
+
+## PyTorch Kineto Trace
+
+`kineto_links` 单列可复核的 Runtime 与 GPU 事件。候选限于名称明确的 NCCL 或 RCCL AllGather、ReduceScatter 内核。唯一的 `correlation` 与 `External id` 组合要同时匹配 CUDA Runtime 的 launch 事件。该发射必须处于所选进程同一线程的唯一匹配 FSDP2 作用域内，且作用域带有模块名。预取提示还要求同模块预取标记嵌套覆盖该作用域。
+
+`kernel_event` 与 `launch_event` 为原始 traceEvents 的零基序号。`in_window_ns` 只表示该内核在窗口内的时长。多流并发、其他通信和计算覆盖尚未扣除，不能相加当作设备忙时或预取收益。缺少 ID、存在歧义、使用图重放或在其他线程发射时，保留未定位结果。通用内核名和非目标通信不会进入候选集。
+
+参考 [Kineto 的 External id 写入逻辑](https://github.com/pytorch/kineto/blob/main/libkineto/src/output_json.cpp) 与 [PyTorch FSDP2 标记](https://github.com/pytorch/pytorch/blob/v2.8.0/torch/distributed/fsdp/_fully_shard/_fsdp_param_group.py)。
