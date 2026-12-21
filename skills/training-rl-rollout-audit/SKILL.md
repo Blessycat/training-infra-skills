@@ -28,6 +28,6 @@ python3 "$S/scripts/rollouts.py" "$S/examples/events.jsonl" --group-size 2 --max
 
 只报事件行号、ID 和违反本次约定的项，不读取回复文本。历史窗口缺记录、奖励过滤、合法丢弃和允许跨组采样都要先对齐规则。
 
-同一更新的样本重排用 `training-sample-audit`。参数与优化器恢复用 `training-resume-check`。
+只有要核对已提交更新的样本身份和次数时，才使用 `training-sample-audit`。轨迹在途状态和版本差仍需生成端与消费端的独立记录。
 
 参考 [TorchTitan 异步训练恢复讨论](https://github.com/pytorch/torchtitan/issues/4915) · [rl-consistency-analysis](https://github.com/Ascend/msagent/blob/9ffb1c767b3147cd6e4c5525143ee602dd0438e4/skills/accuracy/rl-consistency-analysis/SKILL.md)

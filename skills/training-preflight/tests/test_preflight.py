@@ -216,5 +216,33 @@ class ShortRun(unittest.TestCase):
         self.assertIn("独立 DP 分片 [1]", proc.stdout)
 
 
+class FixedBatch(unittest.TestCase):
+    def call(self, *params, code=3):
+        cmd = [sys.executable, "-B", str(ROOT / "scripts/preflight.py"),
+               "--world-size", "12", "--json", *map(str, params)]
+        r = subprocess.run(cmd, text=True, capture_output=True)
+        self.assertEqual(r.returncode, code, r.stderr)
+        self.assertNotIn("Traceback", r.stderr)
+        return json.loads(r.stdout) if r.stdout else {}
+
+    def test_only_independent_replicas_multiply_the_batch(self):
+        args = ("--data-replicas", 3, "--micro-batch-size", 5, "--accumulation-steps", 4)
+        r = self.call(*args)
+        self.assertEqual(r["batch"]["global_samples"], 60)
+        self.assertIsNone(r["config_sha256"])
+        self.assertNotIn("mesh", r)
+        self.assertEqual(r["status"], "unverified")
+        self.assertEqual(fields(self.call(*args, "--global-batch-size", 240, code=1)), {"global_batch_size"})
+
+    def test_no_guessed_replicas_or_mixed_units(self):
+        r = self.call("--micro-batch-size", 8, "--accumulation-steps", 1)
+        self.assertNotIn("global_samples", r["batch"])
+        self.assertIn("data_replicas", fields(r, "unverified"))
+        self.assertEqual(fields(self.call("--data-replicas", 5, code=1)), {"data_replicas"})
+        self.call("--data-replicas", 0, code=2)
+        self.call("--data-replicas", 2, CONFIG, code=2)
+        self.call("--micro-batch-size", 1, "--evidence", "missing", code=2)
+
+
 if __name__ == "__main__":
     unittest.main()

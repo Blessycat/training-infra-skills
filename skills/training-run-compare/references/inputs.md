@@ -39,7 +39,7 @@ python3 "$S/scripts/compare.py" "$S/examples/base.txt" "$S/examples/candidate.tx
 | 在 a 和 b 内分别填写 | 怎样核对 |
 | --- | --- |
 | `hardware`、`devices` | 硬件型号与拓扑标识、实际使用的固定卡数。卡数为正整数 |
-| `workload` | 有序样本、有效监督、长度及打包边界的同一标识。应能追溯到原始批次 |
+| `workload` | 标识对比中的数据版本、采样范围、工作量和目标定义。应能追溯到原始批次 |
 | `precision`、`controls` | 精度和其余受控条件。包括起点、配置、数据处理和软件环境，扣除本次唯一实验变量 |
 | `path_verified` | 用调用计数、运行日志或 trace 确认目标路径实际执行后才填 true。已经发现回退时填 false |
 | `tokens_per_update` | 仅在每一步已核实为同样的正整数时填写。与日志逐步记录冲突会失败 |

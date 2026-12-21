@@ -1,4 +1,12 @@
-# 核对一份实际生效的配置
+# 固定样本批量与框架配置
+
+## 跨框架固定样本批量
+
+不传配置文件时，`--world-size` 是总进程数，`--data-replicas` 是独立消费数据的副本数。每个副本应由相同数量的进程组成。`--micro-batch-size` 是每副本一次微批的样本数，`--accumulation-steps` 是每次更新累积的微批数。`--global-batch-size` 是可选的全局声明值。所有数量为正整数。计算结果见 `batch.global_samples`。
+
+这条路径不推断并行网格、不读取框架配置，不支持 `--evidence`。下文的配置解析、设备假设与短训证据字段只适用于对应的 TorchTitan 实现。
+
+## TorchTitan 配置文件
 
 脚本只用 Python 3.9+ 标准库。TOML 由 Python 3.11+ 的 tomllib 读取。它不会展开环境变量、加载用户 Python、读取集群环境或执行命令。旧 TOML 未包含框架默认值或覆盖项时，先静态查清，能取得运行时导出的最终 JSON 就优先用它。
 
@@ -9,7 +17,7 @@ python3 "$S/scripts/preflight.py" "$S/examples/slots.json" --world-size 8 --json
 
 这条命令预期返回 3，因为只有配置。报告含阻塞项 `blockers`、未验证项 `unverified`、提示 `notes` 和原始配置字节的 SHA-256。CLI 参数取该作业真实的全局 Rank 总数。仅适用一进程一卡的固定拓扑。不要用节点数替代进程数。
 
-## 两种输入
+### 支持的两种配置
 
 公共的 `parallelism` 部分需要明确给出 `data_parallel_replicate_degree`、`data_parallel_shard_degree`、`tensor_parallel_degree`、`context_parallel_degree`、`pipeline_parallel_degree` 和 `expert_parallel_degree`。分片度为 -1 时从进程总数反推。独立 DP 是复制度乘分片度。DP × TP × CP × PP 必须等于总进程数。EP 复用已有的轴。
 
@@ -34,7 +42,7 @@ python3 "$S/scripts/preflight.py" "$CONFIG" --world-size "$WORLD_SIZE" --evidenc
 | `observed_ranks`、`updates` | 全局进程编号数组，成功提交的更新次数。没有记录的进程不能补全 |
 | `supervised_tokens_by_dp` | 一个代表性批次中，按独立数据分片排列的非忽略目标数。先在 CP 内合并分段，避免重复计算 TP 和 PP 的副本。不能直接填所有物理 Rank 的本地计数 |
 | `assets_loaded`、`path_verified`、`finite`、`parameters_updated` | 加载正确资产、目标实现实际执行、数值有限、目标参数确实更新。各自给出 JSON 布尔值 |
-| `checkpoint_written`、`masks_checked` | 确认保存产物写出，核查训练目标掩码、样本边界和相关打包规则 |
+| `checkpoint_written`、`masks_checked` | 确认保存产物写出，核查当前损失定义下的目标、掩码和有效计数 |
 | `peak_gib`、`budget_gib` | 同口径的全卡最大显存和本次预算，单位 GiB |
 
 未知的非必填项直接省略。`false` 表示有失败证据。`checks_passed` 仅针对这批输入、这段短训和已列出的规则。换数据、配置、规模或设备后应重新验证。
