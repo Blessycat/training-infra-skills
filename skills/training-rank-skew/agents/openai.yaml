@@ -1,0 +1,4 @@
+interface:
+  display_name: "多步快慢 Rank 排查"
+  short_description: "在多个 Rank 的 step_trace_time.csv 中查反复出现的计算偏长或空闲异常，防止把通信等待最长的 Ran"
+  default_prompt: "用 $training-rank-skew 几张卡里有一张通信特别短，它真是最快的吗？按相同步号看这种现象是否重复。"

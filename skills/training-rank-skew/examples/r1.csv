@@ -1,0 +1,4 @@
+Device_id,Step,Computing,Communication(Not Overlapped),Free,Stage,Bubble
+1,10,7000,2600,400,10000,0
+1,11,7000,2600,400,10000,0
+1,12,7000,2600,400,10000,0

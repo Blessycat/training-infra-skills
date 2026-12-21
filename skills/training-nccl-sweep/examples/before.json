@@ -1,0 +1,65 @@
+{
+  "version": 4,
+  "nccl_version": 22900,
+  "args": [
+    "all_reduce_perf"
+  ],
+  "config": {
+    "nthreads": 1,
+    "ngpus": 1,
+    "warmup_iters": 5,
+    "iterations": 20,
+    "aggregated_iterations": 1,
+    "validation": 1,
+    "graph": 0,
+    "blocking_collectives": "false",
+    "devices": [
+      {
+        "rank": 0,
+        "group": 0
+      },
+      {
+        "rank": 1,
+        "group": 0
+      }
+    ]
+  },
+  "results": [
+    {
+      "size": 1048576,
+      "count": 262144,
+      "type": "float",
+      "redop": "sum",
+      "root": "    -1",
+      "actual_iterations": 20,
+      "out_of_place": {
+        "time": 40,
+        "bus_bw": 26.2144,
+        "nwrong": 0
+      },
+      "in_place": {
+        "time": 32,
+        "bus_bw": 32.768,
+        "nwrong": 0
+      }
+    },
+    {
+      "size": 4194304,
+      "count": 1048576,
+      "type": "float",
+      "redop": "sum",
+      "root": "    -1",
+      "actual_iterations": 20,
+      "out_of_place": {
+        "time": 100,
+        "bus_bw": 41.94304,
+        "nwrong": 0
+      },
+      "in_place": {
+        "time": 100,
+        "bus_bw": 41.94304,
+        "nwrong": 0
+      }
+    }
+  ]
+}
