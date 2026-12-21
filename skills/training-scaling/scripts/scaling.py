@@ -10,10 +10,21 @@ from collections import defaultdict
 from fractions import Fraction
 
 
+def table(stream, **opts):
+    reader = csv.DictReader(stream, strict=True, **opts)
+    fields = reader.fieldnames or []
+    if not fields or len(fields) != len(set(fields)) or any(not x.strip() for x in fields):
+        raise ValueError("缺少表头、列名为空或重复")
+    for row in reader:
+        if None in row or None in row.values():
+            raise ValueError(f"第 {reader.line_num} 行列数与表头不一致")
+        yield reader.line_num, row
+
+
 def analyze(args):
     grouped, labels, amounts, seen = defaultdict(list), set(), set(), set()
     with args.table.open(encoding="utf-8-sig", newline="") as stream:
-        for row in csv.DictReader(stream):
+        for _, row in table(stream):
             if not all((row.get(k) or "").strip() for k in ("controls", "unit", "trial", "devices", "units", "seconds")):
                 raise ValueError("缺少固定条件、计量单位或观测量")
             cards, total, seconds = int(row["devices"]), int(row["units"]), float(row["seconds"])
@@ -64,7 +75,7 @@ def main():
             print(result["summary"])
             for note in result.get("details", []):
                 print(f"- {note}")
-    except (ValueError, OSError, OverflowError, RecursionError) as exc:
+    except (ValueError, OSError, OverflowError, RecursionError, csv.Error) as exc:
         print(f"输入无法使用　{exc}", file=sys.stderr)
         return 2
     return 0

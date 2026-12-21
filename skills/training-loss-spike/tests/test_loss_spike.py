@@ -44,3 +44,9 @@ class LossSpikeTests(unittest.TestCase):
         self.assertEqual(self.invoke(*params, "--absolute", 3)["events"][0]["kind"], "absolute")
         path.write_text("Step,Value\n1,5\n1,6\n")
         self.invoke(*params, code=2)
+
+    def test_ambiguous_header_and_truncated_row(self):
+        path = self.tmp / "bad.csv"
+        for sample in ["step,loss,loss\n1,2,3\n", "step,loss,norm\n1,2\n", 'step,loss\n1,"3\n']:
+            path.write_text(sample)
+            self.invoke(path, "--metric", "loss", "--history", 1, "--factor", 2, code=2)

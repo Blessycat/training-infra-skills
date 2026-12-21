@@ -33,6 +33,8 @@ def risks(text):
     for num, line in enumerate(text.splitlines(), 1):
         if hunk and old == new == 0:
             hunk = False
+        if (old or new) and line.startswith(("diff --git ", "@@ ")):
+            raise ValueError(f"第 {num} 行前的变更块不完整")
         if line.startswith("diff --git "):
             path, hunk = None, False
         elif line.startswith("--- ") and not hunk:

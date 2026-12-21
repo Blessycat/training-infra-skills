@@ -46,3 +46,14 @@ class LaunchAuditTests(unittest.TestCase):
         r = self.invoke(path)
         self.assertTrue(r["issues"])
         self.assertIsNone(r["estimated_workers"])
+
+    def test_application_options_dont_override_launcher(self):
+        p = self.tmp / "job"
+        p.write_text("#SBATCH -N1\n#SBATCH --gpus-per-node=8\n"
+                     "torchrun --standalone --nnodes=1 --nproc_per_node 8 train.py --nproc-per-node=64 --nnodes=2\n")
+        r = self.invoke(p)
+        self.assertEqual(r["estimated_workers"], 8)
+        self.assertFalse(r["issues"])
+        p.write_text("torchrun --nproc-per-node=8 run.py && touch sentinel\n")
+        self.assertIsNone(self.invoke(p)["estimated_workers"])
+        self.assertFalse((self.tmp / "sentinel").exists())

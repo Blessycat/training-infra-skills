@@ -49,3 +49,16 @@ class ChangeReviewTests(unittest.TestCase):
         self.assertEqual(self.invoke(p)["files"], ["a.md", "a.py"])
         p.write_text(change.split("+save()")[0])
         self.invoke(p, code=2)
+
+    def test_incomplete_hunk_cannot_be_hidden_by_next_file(self):
+        p = self.tmp / "bad.diff"
+        p.write_text("--- a/data.py\n+++ b/data.py\n@@ -1 +1 @@\n-removed()\n" +
+                     (EXAMPLE / "change.diff").read_text())
+        self.invoke(p, code=2)
+
+    def test_failure_outweighs_success_in_same_revision(self):
+        p = self.tmp / "evidence.json"
+        p.write_text(json.dumps([dict(check="unit", revision="demo", status=status, source="run")
+                                 for status in ("pass", "fail")]))
+        result = self.invoke(EXAMPLE / "change.diff", "--evidence", p, "--revision", "demo")
+        self.assertIn("unit", result["failed"])

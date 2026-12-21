@@ -10,13 +10,24 @@ import csv
 MARKS = ("Submit", "Eligible", "Start", "WorkersReady", "FirstBatch", "FirstUpdate", "End")
 
 
+def table(stream, **opts):
+    reader = csv.DictReader(stream, strict=True, **opts)
+    fields = reader.fieldnames or []
+    if not fields or len(fields) != len(set(fields)) or any(not x.strip() for x in fields):
+        raise ValueError("缺少表头、列名为空或重复")
+    for row in reader:
+        if None in row or None in row.values():
+            raise ValueError(f"第 {reader.line_num} 行列数与表头不一致")
+        yield reader.line_num, row
+
+
 def analyze(args):
     if args.devices < 1:
         raise ValueError("devices 必须为正")
     with args.timeline.open(encoding="utf-8-sig", newline="") as f:
         header = f.readline()
         f.seek(0)
-        rows = [r for r in csv.DictReader(f, delimiter="|" if "|" in header else ",")
+        rows = [r for _, r in table(f, delimiter="|" if "|" in header else ",")
                 if r.get("JobIDRaw") == args.job]
     if len(rows) != 1:
         raise ValueError("没有找到唯一的 JobIDRaw，先按重试编号拆分")
@@ -68,7 +79,7 @@ def main():
             print(result["summary"])
             for note in result.get("details", []):
                 print(f"- {note}")
-    except (ValueError, OSError, OverflowError, RecursionError) as exc:
+    except (ValueError, OSError, OverflowError, RecursionError, csv.Error) as exc:
         print(f"输入无法使用　{exc}", file=sys.stderr)
         return 2
     return 0

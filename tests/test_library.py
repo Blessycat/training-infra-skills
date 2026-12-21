@@ -133,3 +133,15 @@ class Library(unittest.TestCase):
         source = SKILLS / "fsdp2-profile-analysis/scripts/fsdp_profile/trace_stream.py"
         for name in ("training-input-stalls", "training-kernel-hotspots"):
             self.assertEqual((SKILLS / name / "scripts/trace_stream.py").read_bytes(), source.read_bytes())
+
+    def test_catalog_covers_every_registered_entry(self):
+        index = (SKILLS / "README.md").read_text(encoding="utf-8")
+        ext = (ROOT / "catalog/msagent.md").read_text(encoding="utf-8")
+        for name, item in toolbox.NATIVE.items():
+            self.assertIn(f"[{name}]({name}/SKILL.md)", index)
+            if name != toolbox.INDEX["router"]["name"]:
+                self.assertIn(item["ask"], index)
+        for item in toolbox.INDEX["external"]:
+            origin = toolbox.INDEX["msagent_revision"] + "/" + item["path"]
+            self.assertIn(origin, ext)
+            self.assertIn(item["ask"], ext)

@@ -34,8 +34,10 @@ def integer(value, field, minimum=0):
     return value
 
 
-def windows(path, dp):
+def windows(path, dp, expected_micro):
     integer(dp, "DP", 1)
+    if expected_micro is not None:
+        integer(expected_micro, "micro batches", 1)
     grouped = defaultdict(dict)
     for line, r in records(path):
         step = integer(r.get("update"), "update")
@@ -54,15 +56,17 @@ def windows(path, dp):
     for step, parts in grouped.items():
         workers = Counter(k[0] for k in parts)
         complete = len(workers) == dp and all(m < workers[w] for w, m in parts)
-        sequence = [parts[k][0] for k in sorted(parts)]
+        if expected_micro is not None:
+            complete = complete and all(n == expected_micro for n in workers.values())
+        sequence = [(k, parts[k][0]) for k in sorted(parts)]
         totals = [v[1] for v in parts.values()]
-        out[step] = (sequence, Counter(x for ids in sequence for x in ids),
+        out[step] = (sequence, Counter(x for _, ids in sequence for x in ids),
                      sum(totals) if None not in totals else None, complete)
     return out
 
 
 def analyze(args):
-    a, b = windows(args.a, args.dp_a), windows(args.b, args.dp_b)
+    a, b = windows(args.a, args.dp_a, args.micro_a), windows(args.b, args.dp_b, args.micro_b)
     rows = []
     for step in sorted(a.keys() | b.keys()):
         if step not in a or step not in b or not a[step][3] or not b[step][3]:
@@ -94,6 +98,8 @@ def main():
     parser.add_argument("b", type=Path)
     parser.add_argument("--dp-a", type=int, required=True)
     parser.add_argument("--dp-b", type=int, required=True)
+    parser.add_argument("--micro-a", type=int, help="A 每次更新、每个 DP 分片预期微批数")
+    parser.add_argument("--micro-b", type=int, help="B 每次更新、每个 DP 分片预期微批数")
     parser.add_argument("--json", action="store_true", help="输出结构化结果")
     args = parser.parse_args()
     try:

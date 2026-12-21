@@ -27,12 +27,22 @@ def points(args):
                     raise ValueError(f"第 {row['line']} 行缺少指标")
                 yield row["step"], val, row["line"]
         else:
-            reader = csv.DictReader(f)
-            for row in reader:
+            for line, row in table(f):
                 step = row.get("step", row.get("Step"))
                 if not step or not row.get(args.metric):
-                    raise ValueError(f"第 {reader.line_num} 行缺步号或指标")
-                yield int(step), float(row[args.metric]), reader.line_num
+                    raise ValueError(f"第 {line} 行缺步号或指标")
+                yield int(step), float(row[args.metric]), line
+
+
+def table(stream, **opts):
+    reader = csv.DictReader(stream, strict=True, **opts)
+    fields = reader.fieldnames or []
+    if not fields or len(fields) != len(set(fields)) or any(not x.strip() for x in fields):
+        raise ValueError("缺少表头、列名为空或重复")
+    for row in reader:
+        if None in row or None in row.values():
+            raise ValueError(f"第 {reader.line_num} 行列数与表头不一致")
+        yield reader.line_num, row
 
 
 def analyze(args):
@@ -85,7 +95,7 @@ def main():
             print(result["summary"])
             for note in result.get("details", []):
                 print(f"- {note}")
-    except (ValueError, OSError, OverflowError, RecursionError) as exc:
+    except (ValueError, OSError, OverflowError, RecursionError, csv.Error) as exc:
         print(f"输入无法使用　{exc}", file=sys.stderr)
         return 2
     return 0

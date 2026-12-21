@@ -8,12 +8,23 @@ import math
 from collections import defaultdict
 
 
+def table(stream, **opts):
+    reader = csv.DictReader(stream, strict=True, **opts)
+    fields = reader.fieldnames or []
+    if not fields or len(fields) != len(set(fields)) or any(not x.strip() for x in fields):
+        raise ValueError("缺少表头、列名为空或重复")
+    for row in reader:
+        if None in row or None in row.values():
+            raise ValueError(f"第 {reader.line_num} 行列数与表头不一致")
+        yield reader.line_num, row
+
+
 def analyze(args):
     allowed = {"queue", "startup", "committed", "replay", "checkpoint", "restore", "idle"}
     costs, durations = defaultdict(float), defaultdict(float)
     bounds, kept, replayed = [], 0, 0
     with args.segments.open(encoding="utf-8-sig", newline="") as f:
-        for row in csv.DictReader(f):
+        for _, row in table(f):
             if not all(row.get(k) for k in ("start_s", "end_s", "devices", "kind", "tokens")):
                 raise ValueError("区间有缺失字段")
             a, b = float(row["start_s"]), float(row["end_s"])
@@ -68,7 +79,7 @@ def main():
             print(result["summary"])
             for note in result.get("details", []):
                 print(f"- {note}")
-    except (ValueError, OSError, OverflowError, RecursionError) as exc:
+    except (ValueError, OSError, OverflowError, RecursionError, csv.Error) as exc:
         print(f"输入无法使用　{exc}", file=sys.stderr)
         return 2
     return 0

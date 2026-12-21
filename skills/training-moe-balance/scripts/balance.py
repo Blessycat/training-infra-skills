@@ -11,6 +11,17 @@ def ratio(xs):
     return max(xs) * len(xs) / sum(xs) if sum(xs) else None
 
 
+def table(stream, **opts):
+    reader = csv.DictReader(stream, strict=True, **opts)
+    fields = reader.fieldnames or []
+    if not fields or len(fields) != len(set(fields)) or any(not x.strip() for x in fields):
+        raise ValueError("缺少表头、列名为空或重复")
+    for row in reader:
+        if None in row or None in row.values():
+            raise ValueError(f"第 {reader.line_num} 行列数与表头不一致")
+        yield reader.line_num, row
+
+
 def analyze(args):
     if not 1 <= args.ep <= args.experts <= 1000000:
         raise ValueError("核实 EP 和专家数量")
@@ -20,7 +31,7 @@ def analyze(args):
         raise ValueError("无效的 token 数或 top-k")
     batches = defaultdict(dict)
     with args.csv.open(encoding="utf-8-sig", newline="") as stream:
-        for r in csv.DictReader(stream):
+        for _, r in table(stream):
             fields = ("step", "layer", "expert", "ep_rank", "routed", "dropped")
             if not all((r.get(k) or "").isdecimal() for k in fields) or not r.get("group"):
                 raise ValueError("缺少分组或非负计数")
@@ -70,7 +81,7 @@ def main():
             print(result["summary"])
             for note in result.get("details", []):
                 print(f"- {note}")
-    except (ValueError, OSError, OverflowError, RecursionError) as exc:
+    except (ValueError, OSError, OverflowError, RecursionError, csv.Error) as exc:
         print(f"输入无法使用　{exc}", file=sys.stderr)
         return 2
     return 0

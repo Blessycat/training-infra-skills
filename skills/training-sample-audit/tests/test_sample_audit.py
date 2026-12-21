@@ -44,3 +44,12 @@ class SampleAuditTests(unittest.TestCase):
         self.assertEqual(r["incomplete"], [0])
         x.write_text(line * 2)
         self.invoke(x, x, "--dp-a", 1, "--dp-b", 1, code=2)
+
+    def test_missing_tail_on_both_sides(self):
+        sample = EXAMPLE / "a.jsonl"
+        pair = [sample, sample, "--dp-a", 2, "--dp-b", 2]
+        self.assertFalse(self.invoke(*pair, "--micro-a", 1, "--micro-b", 1)["incomplete"])
+        got = self.invoke(*pair, "--micro-a", 2, "--micro-b", 2)
+        self.assertEqual(got["incomplete"], [20, 21])
+        self.assertIsNone(got["first_changed"])
+        self.invoke(*pair, "--micro-a", 0, code=2)

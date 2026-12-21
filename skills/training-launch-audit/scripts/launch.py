@@ -28,13 +28,28 @@ def number(raw, key, notes):
     return None
 
 
+def launcher_options(tokens):
+    # A training script may itself have options with the same spelling as torchrun.
+    flags = {"--standalone", "--no-python", "--no_python", "--run-path", "--run_path",
+             "--module", "-m", "--role-is-worker", "--use-env", "--use_env"}
+    i = 0
+    while i < len(tokens) and tokens[i].startswith("-") and tokens[i] != "--":
+        flag = tokens[i]
+        i += 1
+        if "=" not in flag and flag not in flags:
+            if i == len(tokens) or tokens[i].startswith("-"):
+                break
+            i += 1
+    return tokens[:i]
+
+
 def analyze(args):
     directives, commands, issues, notes = [], [], [], []
     seen = False
     script = args.script.read_text(encoding="utf-8").replace("\\\n", " ")
     for i, line in enumerate(script.splitlines(), 1):
         line = line.strip()
-        if line.startswith("#SBATCH"):
+        if line == "#SBATCH" or line.startswith(("#SBATCH ", "#SBATCH\t")):
             if seen:
                 issues.append(f"第 {i} 个逻辑行的 #SBATCH 位于命令之后，不生效")
             else:
@@ -62,10 +77,10 @@ def analyze(args):
     else:
         cmd = commands[0]
         idx = next(i for i, t in enumerate(cmd) if Path(t).name == "torchrun")
-        run = cmd[idx + 1:]
-        if any(t in ("&&", "||", "|", ";") for t in run):
+        run = launcher_options(cmd[idx + 1:])
+        if any(t in ("&&", "||", "|", ";") or t.endswith((";", "&&", "||")) for t in cmd):
             notes.append("复合命令请手工核实")
-        if idx > 1:
+        elif idx > 1:
             notes.append("srun 存在额外参数，需要核实调度器实际任务数")
         elif idx == 1:
             if nodes and per_node and total and total != nodes * per_node:
