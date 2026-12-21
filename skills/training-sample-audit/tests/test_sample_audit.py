@@ -53,3 +53,44 @@ class SampleAuditTests(unittest.TestCase):
         self.assertEqual(got["incomplete"], [20, 21])
         self.assertIsNone(got["first_changed"])
         self.invoke(*pair, "--micro-a", 0, code=2)
+
+    def rows(self, name, *rows):
+        p = self.tmp / name
+        p.write_text("".join(json.dumps(row) + "\n" for row in rows))
+        return p
+
+    def test_single_run_needs_no_reference_or_token_fields(self):
+        p = self.rows("one", dict(update=0, ids=["r", "r", "s"]), dict(update=1, ids=["s"]))
+        r = self.invoke(p)
+        self.assertEqual(r["window"]["a"], dict(samples=4, unique_ids=2, repeated_occurrences=2,
+                                               effective_tokens=None))
+        self.assertNotIn("comparison", r["window"])
+        self.assertIsNone(r["first_changed"])
+        self.assertEqual(r["updates"][1]["lines_a"], [2])
+
+    def test_counts_do_not_identify_samples(self):
+        a = self.rows("one", dict(update=7, count=2))
+        b = self.rows("two", dict(update=7, ids=[10, 11]))
+        r = self.invoke(a, b)
+        self.assertEqual(r["updates"][0]["status"], "counts_only")
+        self.assertIsNone(r["window"]["comparison"]["missing"])
+        self.assertIsNone(r["window"]["a"]["unique_ids"])
+        self.assertEqual(self.invoke(b, a)["window"]["comparison"]["count_delta"], 0)
+        self.invoke(self.rows("bad", dict(update=7, count=3, ids=[4, 8])), code=2)
+
+    def test_cross_update_movement_is_not_an_interval_loss(self):
+        a = self.rows("a", dict(update=0, ids=[1]), dict(update=1, ids=[2]))
+        b = self.rows("b", dict(update=0, ids=[2]), dict(update=1, ids=[1]))
+        r = self.invoke(a, b)
+        self.assertEqual(r["first_changed"], 0)
+        self.assertEqual(r["window"]["comparison"]["missing"], 0)
+        self.assertEqual(r["window"]["comparison"]["extra"], 0)
+
+    def test_unobserved_updates_and_shard_size(self):
+        p = self.rows("one", dict(update=2, count=0), dict(update=4, count=5))
+        r = self.invoke(p, "--updates", 1, 5)
+        self.assertIsNone(r["window"])
+        self.assertEqual(r["missing_ranges"], [[1, 1], [3, 3], [5, 5]])
+        self.assertEqual(self.invoke(p, "--updates", 2, 2)["window"]["a"]["samples"], 0)
+        self.invoke(EXAMPLE / "a.jsonl", code=2)
+        self.invoke(p, "--dp-b", 2, code=2)

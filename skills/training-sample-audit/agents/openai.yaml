@@ -1,4 +1,4 @@
 interface:
-  display_name: "逐更新样本守恒检查"
-  short_description: "对比负载均衡、打包重排或续训前后的每个更新窗口，找出样本漏用、重复、换序和有效监督量变化"
-  default_prompt: "用 $training-sample-audit 查两份消费记录的第一个样本不守恒窗口，分清只有顺序变化和重复漏样本。"
+  display_name: "训练样本消费核对"
+  short_description: "核对样本数量、身份和出现次数，区分记录缺失、采样规则与实际差异"
+  default_prompt: "用 $training-sample-audit 核对训练样本消费记录。说明统计范围和采样规则，区分数量、身份与顺序变化。"
