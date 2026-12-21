@@ -20,6 +20,8 @@ def takeaways(r):
     problems = set(proof["conflicts"] + proof["missing"])
     if "nonfinite" in problems:
         return "发现非有限指标。先定位异常更新并核对数据和参数状态。"
+    if any(item["outside_comparison"] for item in r["stream_health"].values()):
+        return "对比窗口以外出现非有限指标。保留窗口内的结果，先复核异常所在的原始记录。"
     if "empty_update" in problems:
         return "有更新的有效监督为零。核对分片、掩码和是否跳过了更新。"
     if problems & {"effective_tokens", "workload"}:
@@ -55,6 +57,13 @@ def context(r):
         lines.append(f"{side.upper()}　Rank {rank}　区段 {meta['attempt']}"
                      f"　单侧步数 {len(w['only_' + side])}　排除 {sum(w['excluded_' + side].values())} 条"
                      f"　文件中未绑定的计时 {meta['unbound_times_in_file']} 条")
+        health = r["stream_health"][side]
+        event = health["first_outside"] or health["first_nonfinite"]
+        if event:
+            scope = "窗口内" if event["in_comparison"] else "窗口外"
+            lines.append(f"{side.upper()}　该区段共发现 {health['nonfinite_count']} 个非有限指标，"
+                         f"其中 {health['outside_comparison']} 个在窗口外。"
+                         f"{scope}首例为更新 {event['step']} 的 {event['field']}，第 {event['line']} 行")
     return lines
 
 

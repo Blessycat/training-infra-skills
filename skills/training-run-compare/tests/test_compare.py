@@ -170,6 +170,18 @@ class TestComparison(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "冲突"):
             compare(a, b, config)
 
+    def test_discarded_warmup_does_not_hide_instability(self):
+        a, b = series(1, 2), series(1, 2)
+        a[0]["phase"] = b[0]["phase"] = "warmup"
+        b[0]["nonfinite"] = ["loss"]
+        del b[0]["loss"]
+        r = compare(a, b, facts())
+        self.assertEqual(r["window"]["common"], [2])
+        self.assertEqual(r["loss"]["state"], "pass")
+        self.assertEqual(r["stream_health"]["b"]["outside_comparison"], 1)
+        self.assertEqual(r["stream_health"]["b"]["first_outside"]["step"], 1)
+        self.assertEqual(r["stream_health"]["a"]["nonfinite_count"], 0)
+
     def test_scoped_and_nonoverlapping(self):
         a, b = series(1, 2, 3), series(2, 3, 4)
         result = compare(a, b, facts())

@@ -36,13 +36,17 @@ def check_flags(config, result):
     if boolean(train.get("debug_moe_force_load_balance", False), "training.debug_moe_force_load_balance"):
         issue(result, "blockers", "training.debug_moe_force_load_balance", "压测强制均衡会改变真实路由")
     backend = section(config, "comm").get("backend")
+    if backend is not None and not isinstance(backend, str):
+        raise ValueError("comm.backend 需要字符串")
     if backend in ("fake", "real_pp_fake_spmd"):
         issue(result, "blockers", "comm.backend", "当前为模拟通信，不能当作真实分布式训练")
-    if "checkpoint" in config and section(config, "checkpoint").get("enable") is False:
+    checkpoint = section(config, "checkpoint")
+    if "enable" in checkpoint and not boolean(checkpoint["enable"], "checkpoint.enable"):
         issue(result, "blockers", "checkpoint.enable", "当前关闭了保存，请确认长训恢复方案")
     if "checkpointer" in config and config["checkpointer"] is None:
         issue(result, "blockers", "checkpointer", "没有配置保存器，请确认长训恢复方案")
-    if section(config, "profiling").get("enable_profiling") is True:
+    profiling = section(config, "profiling")
+    if boolean(profiling.get("enable_profiling", False), "profiling.enable_profiling"):
         issue(result, "notes", "profiling.enable_profiling", "确认采集范围与落盘空间，单列采集开销")
 
 

@@ -53,11 +53,20 @@ def window(rows, facts, steps):
     return keep, dict(excluded)
 
 
+def midpoint(values):
+    if not values:
+        return None
+    result = statistics.median(values)
+    if not math.isfinite(result):
+        raise ValueError("中位数超出数值范围")
+    return result
+
+
 def stats(rows, facts):
     out = {}
     for key in ("loss", "grad_norm", "seconds", "memory_gib", "tps", "effective_tokens"):
         values = [row[key] for row in rows if key in row]
-        out[key] = {"count": len(values), "median": statistics.median(values) if values else None,
+        out[key] = {"count": len(values), "median": midpoint(values),
                     "max": max(values, default=None)}
     out["tokens_per_second"] = out["device_hours_per_million_tokens"] = None
     out["total_seconds"] = out["total_effective_tokens"] = None
@@ -67,6 +76,8 @@ def stats(rows, facts):
         out["total_effective_tokens"] = sum(row["effective_tokens"] for row in rows)
     if out["total_seconds"] and out["total_effective_tokens"] is not None:
         rate = out["total_effective_tokens"] / out["total_seconds"]
+        if not math.isfinite(rate):
+            raise ValueError("有效吞吐超出数值范围，请核实单位")
         out["tokens_per_second"] = rate
         if rate and "devices" in facts:
             out["device_hours_per_million_tokens"] = facts["devices"] * 1e6 / (3600 * rate)
@@ -76,7 +87,10 @@ def stats(rows, facts):
 def pct(before, after):
     if before in (None, 0) or after is None:
         return None
-    return (after - before) * 100.0 / before
+    change = (after - before) / before * 100.0
+    if not math.isfinite(change):
+        raise ValueError("变化幅度超出数值范围，请核实输入单位")
+    return change
 
 
 def evidence(a, b, common, facts, steps):
@@ -126,6 +140,8 @@ def parity(pairs, field, limit):
         error = None
         if field in a and field in b:
             error = abs(a[field] - b[field])
+            if not math.isfinite(error):
+                raise ValueError("指标差异超出数值范围")
             diffs.append(error)
         if first is None and (invalid or (error is not None and limit is not None and error > limit)):
             first = {"step": a["step"], "a_line": a["line"], "b_line": b["line"],
@@ -140,6 +156,23 @@ def parity(pairs, field, limit):
             "max_abs_diff": max(diffs, default=None), "first_violation": first}
 
 
+def health(rows, paired_steps):
+    """Surface nonfinite values even when the throughput window excludes them."""
+    findings = []
+    for row in rows:
+        for field in row["nonfinite"]:
+            line = row.get("time_line", row["line"]) if field == "seconds" else row["line"]
+            findings.append({"step": row["step"], "field": field, "line": line,
+                             "in_comparison": row["step"] in paired_steps})
+    return {
+        "records_checked": len(rows),
+        "nonfinite_count": len(findings),
+        "outside_comparison": sum(not e["in_comparison"] for e in findings),
+        "first_nonfinite": findings[0] if findings else None,
+        "first_outside": next((e for e in findings if not e["in_comparison"]), None),
+    }
+
+
 def compare(a_rows, b_rows, facts, steps=None):
     """Compare already selected streams, never aggregating ranks or retries."""
     validate_facts(facts)
@@ -150,6 +183,7 @@ def compare(a_rows, b_rows, facts, steps=None):
     common = sorted(a.keys() & b.keys())
     if not common:
         raise ValueError("两轮没有共同的可用更新步，请检查区段、阶段和步号")
+    paired_steps = set(common)
     pairs = [{"a": a[i], "b": b[i]} for i in common]
     left = stats([a[i] for i in common], facts.get("a", {}))
     right = stats([b[i] for i in common], facts.get("b", {}))
@@ -172,6 +206,7 @@ def compare(a_rows, b_rows, facts, steps=None):
         "window": {"requested": steps, "common": common, "only_a": sorted(a.keys() - b.keys()),
                    "only_b": sorted(b.keys() - a.keys()), "excluded_a": excluded_a, "excluded_b": excluded_b},
         "a": left, "b": right, "comparability": proof,
+        "stream_health": {"a": health(a_rows, paired_steps), "b": health(b_rows, paired_steps)},
         "median_time_change_pct": (pct(left["seconds"]["median"], right["seconds"]["median"])
                                    if left["seconds"]["count"] == right["seconds"]["count"] == len(common)
                                    else None),

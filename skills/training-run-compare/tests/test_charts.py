@@ -56,6 +56,14 @@ class TestCharts(unittest.TestCase):
             self.assertNotIn("<script", result.stdout)
             self.assertIn("证据不足", result.stdout)
 
+    def test_excluded_nonfinite_appears_in_report(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "metric.txt"
+            path.write_text("step: 1 phase: warmup loss: NaN\nstep: 2 loss: 1\n", encoding="utf-8")
+            result = run(path, path)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn("窗口外首例为更新 1 的 loss，第 1 行", result.stdout)
+
     def test_no_interpolation(self):
         def pair(step):
             row = {"step": step, "line": step, "loss": 1}
@@ -64,7 +72,7 @@ class TestCharts(unittest.TestCase):
         del rows[1]["b"]["loss"]
         plot = chart(rows, "loss", "Loss")
         self.assertEqual(plot.count("<circle"), 5)
-        self.assertEqual(plot.count("L313.00"), 0)
+        self.assertIn('class="a"><path d="M94.00 88.00 L240.00 88.00 M532.00 88.00"', plot)
         self.assertIn('class="b"><path d="M94.00 88.00 M532.00 88.00"', plot)
         self.assertEqual(chart(rows, "grad_norm", "Missing"), "")
 

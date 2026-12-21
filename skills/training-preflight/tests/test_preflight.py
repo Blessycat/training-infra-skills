@@ -127,6 +127,12 @@ class Recipe(unittest.TestCase):
         self.assertEqual(fields(r), {"training.debug_moe_force_load_balance", "checkpoint.enable", "comm.backend"})
         self.assertIn("profiling.enable_profiling", fields(r, "notes"))
 
+    def test_text_booleans_cannot_pass(self):
+        for key, value in [("checkpoint", {"enable": "false"}), ("comm", {"backend": 1}),
+                           ("profiling", {"enable_profiling": "no"})]:
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                check({**samples(), key: value})
+
     def test_bad_values(self):
         for v in (False, 0, 1.5, "2", -1):
             doc = tokens()
