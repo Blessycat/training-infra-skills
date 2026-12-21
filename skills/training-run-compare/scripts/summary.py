@@ -7,7 +7,7 @@ NAMES = {
     "complete_interval": "连续更新记录", "steady_window": "明确的稳态窗口",
     "seconds": "逐步耗时", "effective_tokens": "逐步全局有效 token",
     "effective_samples": "逐步全局有效样本数", "work_amount": "全局有效工作量",
-    "empty_update": "空更新", "nonfinite": "非有限指标",
+    "skipped_update": "存在跳过更新", "empty_update": "空更新", "nonfinite": "非有限指标",
     "a.path_verified": "基线实现命中", "b.path_verified": "候选实现命中",
 }
 
@@ -29,7 +29,7 @@ def takeaways(r):
     if problems & work_keys:
         if work_keys & set(proof["conflicts"]):
             return "工作量或样本改变了。先核对样本范围和计数规则，当前差异不能归因给这次改动。"
-        return "先补每次更新的全局有效工作量和样本标识。日志 tps 无法证明有效吞吐。"
+        return "现有记录不足以确认两轮完成了相同的有效工作量。日志 TPS 与全局有效吞吐分开报告。"
     if problems & {"rank_view", "complete_interval", "update_set", "steady_window"}:
         return "核对进程、重试和共同稳态窗口，先排除缺步或错误配对。"
     if problems:
@@ -56,9 +56,12 @@ def context(r):
     for side in ("a", "b"):
         meta = r["streams"][side]
         rank = meta["rank"] if meta["rank"] is not None else "未标注"
-        lines.append(f"{side.upper()}　Rank {rank}　区段 {meta['attempt']}"
+        attempt = meta["attempt"] if meta["attempt"] is not None else "未标注"
+        additional = (f"　文件中未绑定的计时 {meta['unbound_times_in_file']} 条"
+                      if meta.get("unbound_times_in_file") is not None else "")
+        lines.append(f"{side.upper()}　Rank {rank}　区段 {attempt}"
                      f"　单侧步数 {len(w['only_' + side])}　排除 {sum(w['excluded_' + side].values())} 条"
-                     f"　文件中未绑定的计时 {meta['unbound_times_in_file']} 条")
+                     + additional)
         health = r["stream_health"][side]
         event = health["first_outside"] or health["first_nonfinite"]
         if event:
@@ -66,6 +69,7 @@ def context(r):
             lines.append(f"{side.upper()}　该区段共发现 {health['nonfinite_count']} 个非有限指标，"
                          f"其中 {health['outside_comparison']} 个在窗口外。"
                          f"{scope}首例为更新 {event['step']} 的 {event['field']}，第 {event['line']} 行")
+    lines.extend(r.get("warnings", []))
     return lines
 
 
@@ -78,6 +82,10 @@ def observed(r):
         agg = "max" if key == "memory_gib" else "median"
         cells = [f"{display(x[key][agg])} ({x[key]['count']}/{n})" for x in (r["a"], r["b"])]
         rows.append([label, *cells])
+    if "p95" in r["a"]["seconds"]:
+        rows.append(["步时 P95 (s)", *[display(r[s]["seconds"]["p95"]) for s in ("a", "b")]])
+        if any(r[s]["nominal_samples_per_second"] is not None for s in ("a", "b")):
+            rows.append(["名义样本/s 中位数", *[display(r[s]["nominal_samples_per_second"]) for s in ("a", "b")]])
     units = [r.get("work_unit")] if r.get("work_unit") else []
     rows.append(["耗时合计 (s)", display(r["a"]["total_seconds"]), display(r["b"]["total_seconds"])])
     for unit in units:
@@ -114,6 +122,8 @@ NOTE = "数值检查只比较已记录的值。输入不同时不作精度归因
 def report(r):
     lines = [takeaways(r), "", *context(r), "", "| 观测指标 | 基线 A | 候选 B |", "| --- | ---: | ---: |"]
     lines.extend("| " + " | ".join(row) + " |" for row in observed(r))
+    if r.get("logged_tps_change_pct") is not None:
+        lines.append("日志 TPS 中位数变化　" + percent(r["logged_tps_change_pct"]))
     lines.extend(["", "步时中位数变化　" + percent(r["median_time_change_pct"]),
                   "观测吞吐变化　" + percent(r["observed_throughput_change_pct"])])
     lines.extend(f"{name}　{STATES[state]}　{detail}" for name, state, detail in decisions(r))

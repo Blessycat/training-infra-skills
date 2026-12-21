@@ -123,10 +123,10 @@
       "domain": "experiments",
       "title": "训练实验对比",
       "kind": "两轮训练日志或多种设备规模的运行记录",
-      "entry": "scripts/compare.py",
+      "entry": "scripts/experiment.py",
       "demo": {
-        "path": "scripts/compare.py",
-        "args": "\"$S/examples/base.txt\" \"$S/examples/candidate.txt\" --facts \"$S/examples/facts.json\""
+        "path": "scripts/experiment.py",
+        "args": "\"$S/examples/base.txt\" \"$S/examples/candidate.txt\""
       }
     }
   ],

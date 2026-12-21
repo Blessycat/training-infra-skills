@@ -14,6 +14,6 @@
 | [fsdp2-profile-analysis](fsdp2-profile-analysis/SKILL.md) | 训练性能 | [analyze_profile.py](fsdp2-profile-analysis/scripts/analyze_profile.py) | 分析逐层通信暴露、预取和梯度同步。 |
 | [training-memory-analysis](training-memory-analysis/SKILL.md) | 训练性能 | [inspect_memory.py](training-memory-analysis/scripts/inspect_memory.py) | 按设备定位显存分配热点、未释放块和 OOM 现场。 |
 | [training-nccl-sweep](training-nccl-sweep/SKILL.md) | 通信基线 | [sweep.py](training-nccl-sweep/scripts/sweep.py) | 核验通信正确性并按消息大小对比带宽和延迟。 |
-| [training-run-compare](training-run-compare/SKILL.md) | 实验对比 | [compare.py](training-run-compare/scripts/compare.py) | 对齐可比更新，比较吞吐、数值、显存和扩展效率。 |
+| [training-run-compare](training-run-compare/SKILL.md) | 实验对比 | [experiment.py](training-run-compare/scripts/experiment.py) | 对齐可比更新，比较吞吐、数值、显存和扩展效率。 |
 
 [安装、使用与测试](../README.md)

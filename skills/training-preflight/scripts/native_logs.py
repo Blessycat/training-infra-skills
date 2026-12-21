@@ -27,7 +27,9 @@ FIELDS = {
     "mfu": r"mfu(?:\(%\))?",
     "tflops": r"(?:tflops|throughput per gpu \(tflop/s/gpu\))",
     "memory_gib": r"(?:memory|memory/max_reserved\(GiB\))",
-    "tokens": r"(?:effective_tokens|tokens_per_step)",
+    "tokens": r"tokens_per_step",
+    "effective_tokens": r"effective_tokens",
+    "effective_samples": r"effective_samples",
     "samples": r"(?:global[ _]batch[ _]size|samples_per_step)",
     "consumed_samples": r"consumed[ _]samples",
     "consumed_tokens": r"consumed[ _]tokens",
@@ -42,7 +44,8 @@ DURATION = re.compile(
     r"""['"]?\s*[:=]\s*(""" + NUM + r")\s*(ms|us|s(?:ec(?:onds?)?)?)?\b", re.I)
 KEYS = {"loss_metrics/global_avg_loss": "loss", "time_metrics/end_to_end(s)": "step_s",
         "elapsed_time_per_step": "step_s", "step_time_s": "step_s", "step_time_ms": "step_ms",
-        "learning_rate": "lr", "global_batch_size": "samples", "effective_tokens": "tokens",
+        "learning_rate": "lr", "global_batch_size": "samples", "seconds": "step_s",
+        "train/loss": "loss", "train/grad_norm": "grad_norm", "train/learning_rate": "lr",
         "throughput(tps)": "tps", "memory/max_reserved(GiB)": "memory_gib", "mfu(%)": "mfu"}
 
 
@@ -146,7 +149,7 @@ def integer(value, what):
 def structured(obj, meta):
     if not isinstance(obj, dict):
         return None
-    step = obj.get("step", obj.get("global_step", obj.get("iteration")))
+    step = obj.get("step", obj.get("global_step", obj.get("iteration", obj.get("train/global_step"))))
     if step is None:
         return None
     row = dict(meta, step=integer(step, "step"))
@@ -183,15 +186,25 @@ def metric_line(meta, line):
     if not step or re.search(r"\b(?:validation|evaluation|eval_loss|eval loss)\b", line, re.I):
         return None
     row = dict(meta, step=int(step[1].replace(",", "")))
+    attempt = re.search(r"\battempt\s*[:=]\s*(\d+)", line, re.I)
+    if attempt:
+        if row["attempt"] is not None and int(attempt[1]) != row["attempt"]:
+            raise ValueError(f"{meta['file']} 尝试编号与目录冲突")
+        row["attempt"] = int(attempt[1])
     for found in METRIC.finditer(line):
         key = found.lastgroup or next(k for k in FIELDS if found[k] is not None)
         if key == "memory_gib" and "gib" not in (found[0] + line[found.end():found.end()+4]).lower():
             continue
+        if key in row:
+            raise ValueError(f"{meta['file']}:{meta['line']} 指标 {key} 重复，无法消除歧义")
         row[key] = scalar(found.groups()[-1])
     match = DURATION.search(line)
     if match and (match[1] or match[3]):
         units, number = (match[1] or match[3]).lower(), scalar(match[2])
         row["step_s"] = number / {"ms": 1e3, "us": 1e6}.get(units, 1) if finite(number) else number
+    seconds = re.search(r"\bseconds\s*[:=]\s*(" + NUM + r")\b", line, re.I)
+    if seconds and "step_s" not in row:
+        row["step_s"] = scalar(seconds[1])
     phase = re.search(r"phase\s*[:=]\s*(\w+)", line)
     if phase:
         row["phase"] = phase[1].lower()

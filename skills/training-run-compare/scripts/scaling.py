@@ -41,22 +41,26 @@ def analyze(args):
             grouped[cards].append(rate)
     if len(labels) != 1 or len(amounts) != 1:
         raise ValueError("固定条件或工作量不符合所选扩展口径，不能合并")
-    if args.base not in grouped or len(grouped) < 2:
+    return summarize(grouped, args.base, args.mode, next(iter(labels))[1])
+
+
+def summarize(grouped, base, mode, unit):
+    if base not in grouped or len(grouped) < 2:
         raise ValueError("需要基线和至少一个其他规模")
-    baseline = median(grouped[args.base])
+    baseline = median(grouped[base])
     results, details = [], []
     for n, rates in sorted(grouped.items()):
         speed = median(rates)
         ratio = speed / baseline
-        efficiency = ratio * args.base / n
+        efficiency = ratio * base / n
         cost = n * 1e6 / 3600 / speed
         results.append(dict(devices=n, repeats=len(rates), minimum=min(rates), maximum=max(rates),
                             rate=speed, per_device=speed/n, speedup=ratio, efficiency=efficiency,
                             device_hours_per_million=cost))
         details.append(f"{n} 卡，{len(rates)} 次，中位吞吐 {speed:g}，{ratio:.3f} 倍，"
                        f"效率 {efficiency:.1%}，每百万单位 {cost:.4f} 卡时")
-    return dict(summary=f"{args.mode} 扩展，以 {args.base} 卡为基线。", details=details,
-                unit=next(iter(labels))[1], sizes=results)
+    return dict(summary=f"{mode} 扩展，以 {base} 卡为基线。", details=details,
+                unit=unit, sizes=results)
 
 
 def main():
