@@ -1,0 +1,4 @@
+interface:
+  display_name: "两轮训练实验对比"
+  short_description: "核对有效工作量与实际执行路径，比较吞吐、卡时、显存和数值差异"
+  default_prompt: "用 $training-run-compare 比较这两份训练日志。先判断哪些数据能比，再说明速度和数值变化，并指出最值得核对的一条原始记录。"

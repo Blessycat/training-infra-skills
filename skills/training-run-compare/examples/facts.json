@@ -1,0 +1,22 @@
+{
+  "a": {
+    "devices": 8,
+    "hardware": "node-type-1",
+    "precision": "bf16",
+    "workload": "sample-group-1",
+    "controls": "recipe-42",
+    "path_verified": true
+  },
+  "b": {
+    "devices": 8,
+    "hardware": "node-type-1",
+    "precision": "bf16",
+    "workload": "sample-group-2",
+    "controls": "recipe-42",
+    "path_verified": true
+  },
+  "min_gain_pct": 5,
+  "loss_atol": 0.01,
+  "grad_norm_atol": 0.01,
+  "memory_limit_gib": 35
+}
