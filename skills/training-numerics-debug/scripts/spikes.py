@@ -83,7 +83,7 @@ def table(stream, **opts):
         yield reader.line_num, row
 
 
-def analyze(args):
+def analyze(args, series=None):
     if (args.history is None) != (args.factor is None):
         raise ValueError("--history 与 --factor 应同时指定")
     if args.history is not None and (not math.isfinite(args.factor) or args.factor <= 1 or args.history < 1):
@@ -93,7 +93,7 @@ def analyze(args):
     if len(args.group_by) != len(set(args.group_by)):
         raise ValueError("分组字段重复")
     states, checked, count, flags = {}, 0, 0, []
-    for group, step, value, line in points(args):
+    for group, step, value, line in (points(args) if series is None else series):
         if group not in states:
             states[group] = {"last": -1, "previous": None, "window": deque(maxlen=args.history or 0)}
         state = states[group]

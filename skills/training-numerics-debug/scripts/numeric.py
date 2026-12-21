@@ -56,6 +56,11 @@ def stream(path):
             raise ValueError(f"第 {n} 行缺少形状或非空张量切片")
         if math.prod(integer(d, "shape", 1) for d in shape) != len(values):
             raise ValueError(f"第 {n} 行切片长度不符")
+        full = row.get("tensor_shape", shape)
+        if not isinstance(full, list) or math.prod(integer(d, "tensor_shape", 1) for d in full) < len(values):
+            raise ValueError(f"第 {n} 行原始形状无效")
+        signature += (full, row.get("sampling"))
+        values = [float(v) if v in ("nan", "inf", "-inf") else v for v in values]
         if any(type(v) not in (float, int) for v in values):
             raise ValueError(f"第 {n} 行 values 需要数值")
         yield n, key, signature, values

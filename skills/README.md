@@ -8,7 +8,7 @@
 | [safetensors-checkpoint-audit](safetensors-checkpoint-audit/SKILL.md) | 启动与权重 | [shards.py](safetensors-checkpoint-audit/scripts/shards.py) | 核对权重索引、分片、张量形状和数据区边界。 |
 | [training-failure-triage](training-failure-triage/SKILL.md) | 故障与续训 | [incident.py](training-failure-triage/scripts/incident.py) | 按进程还原异常传播，核实集合通信序列分歧。 |
 | [training-resume-check](training-resume-check/SKILL.md) | 故障与续训 | [resume.py](training-resume-check/scripts/resume.py) | 对照连续训练和恢复分支，定位恢复边界和下一次更新的差异。 |
-| [training-numerics-debug](training-numerics-debug/SKILL.md) | 数值正确性 | [spikes.py](training-numerics-debug/scripts/spikes.py) | 找出首个可见非有限值或尖刺，沿前向、反向和更新定位分歧。 |
+| [training-numerics-debug](training-numerics-debug/SKILL.md) | 数值正确性 | [debug.py](training-numerics-debug/scripts/debug.py) | 找出首个可见非有限值或尖刺，沿前向、反向和更新定位分歧。 |
 | [training-step-analysis](training-step-analysis/SKILL.md) | 训练性能 | [analyze.py](training-step-analysis/scripts/analyze.py) | 在同一时间窗分析取数、内核热点与通信重叠。 |
 | [training-rank-skew](training-rank-skew/SKILL.md) | 训练性能 | [skew.py](training-rank-skew/scripts/skew.py) | 找出反复落后的进程，核对计算、等待及专家负载。 |
 | [fsdp2-profile-analysis](fsdp2-profile-analysis/SKILL.md) | 训练性能 | [analyze_profile.py](fsdp2-profile-analysis/scripts/analyze_profile.py) | 分析逐层通信暴露、预取和梯度同步。 |

@@ -57,9 +57,9 @@
       "domain": "correctness",
       "title": "训练数值排查",
       "kind": "训练日志、指标历史与逐层张量采样",
-      "entry": "scripts/spikes.py",
+      "entry": "scripts/debug.py",
       "demo": {
-        "path": "scripts/spikes.py",
+        "path": "scripts/debug.py",
         "args": "\"$S/examples/metrics.csv\" --metric grad_norm --history 3 --factor 4"
       }
     },
