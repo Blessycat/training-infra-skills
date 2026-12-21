@@ -41,6 +41,7 @@ def detect(path):
         ("experts", ("expert", "ep_rank", "routed", "dropped")),
         ("scaling", ("devices", "trial", "units", "controls")),
         ("ledger", ("start_s", "end_s", "devices", "kind", "tokens")),
+        ("ledger", ("start_s", "end_s", "devices", "kind", "samples")),
     ):
         if set(columns) <= header:
             return kind

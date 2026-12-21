@@ -43,3 +43,23 @@ class GoodputTests(unittest.TestCase):
         self.assertIsNone(self.invoke(p)["effective_rate"])
         p.write_text(head + "2,5,8,replay,20\n")
         self.invoke(p, code=2)
+
+    def test_sample_ledger_counts_only_committed_work(self):
+        p = self.tmp / "segments.csv"
+        p.write_text("start_s,end_s,devices,kind,samples\n"
+                     "0,5,0,queue,0\n5,10,2,replay,12\n10,20,4,committed,100\n")
+        r = self.invoke(p)
+        self.assertEqual(r["work_unit"], "samples")
+        self.assertEqual(r["committed_units"], r["committed_samples"])
+        self.assertEqual(r["replayed_samples"], 12)
+        self.assertIsNone(r["committed_tokens"])
+        self.assertEqual(r["effective_rate"], 5)
+        self.assertAlmostEqual(r["committed_fraction"], 0.8)
+        self.assertAlmostEqual(r["device_hours_per_million"], 50 / 3600 * 1e6 / 100)
+        self.assertNotIn("token", r["summary"])
+
+    def test_unit_is_unambiguous(self):
+        p = self.tmp / "segments.csv"
+        for cols, values in [("samples,tokens", "50,90"), ("count", "70"), ("samples", "-1")]:
+            p.write_text(f"start_s,end_s,devices,kind,{cols}\n0,10,2,committed,{values}\n")
+            self.invoke(p, code=2)

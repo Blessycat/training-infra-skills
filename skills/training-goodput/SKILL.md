@@ -1,33 +1,37 @@
 ---
 name: training-goodput
-description: 核对整轮训练的有效更新、失败重算、保存恢复和排队开销，按实际卡数分段累计卡时。用于解释稳态变快但交付仍然很慢。
+description: 根据资源占用区间和实际保留的更新，计算整轮训练的有效吞吐、重算量及卡时成本。支持按样本或 token 计量，区分排队、启动、保存和恢复耗时。
 ---
 
 # 长训练有效产出与重算成本
 
-训练反复重启、扩缩容或保存变慢时，单看稳态步时会漏掉大量开销。先整理互斥的资源占用区间。
+按整轮训练实际保留的工作量计算有效吞吐。先从作业历史和恢复记录确认计时起点、结束时间、资源变化及最终生效的更新范围。保留工作与失败后作废的工作分别统计。
 
-## 直接试用
+## 整理区间
 
-在仓库根目录运行。单独安装时，把 `S` 换成该 Skill 的目录。示例只使用合成数据。
+每个 CSV 文件表示一条互斥的时间线。所有时间使用同一起点，单位为秒。区间左闭右开。资源数或活动类型变化时开始新区间。
 
-```bash
-S=skills/training-goodput
-python3 "$S/scripts/goodput.py" "$S/examples/segments.csv"
+| 列 | 含义 |
+| --- | --- |
+| `start_s`、`end_s` | 非负的起始时间和严格晚于起点的结束时间 |
+| `devices` | 占用的设备数。排队为 0，其他阶段为正整数 |
+| `kind` | 排队 `queue`、启动 `startup`、有效训练 `committed`、作废训练 `replay`、保存 `checkpoint`、恢复 `restore` 或空闲 `idle` |
+| `samples` 或 `tokens` | 全表只用其中一列。有效训练和作废训练填对应的全局正整数工作量，其他阶段填 0 |
+
+根据最后一次成功恢复的边界和实际更新记录区分生效与作废工作。异步保存与训练重叠时，只把单独阻塞进度的部分记入保存区间。无法区分的区间需要补充记录。
+
+## 执行
+
+`S` 是本 Skill 的目录。脚本仅读取区间表。
+
+```text
+python3 "$S/scripts/goodput.py" <区间表> [--json]
 ```
 
-时间相对同一个起点，区间左闭右开。`kind` 可为 queue、startup、committed、replay、checkpoint、restore、idle。`tokens` 只在 committed 和 replay 中记录。完整账单需无重叠并无缺段。
+## 结果
 
-## 怎么分析
+- `work_unit` 标明工作量单位。`committed_units` 为最终生效的工作量，`replayed_units` 为作废工作量。`effective_rate` 等于生效工作量除以整段历时，包含排队和恢复时间。
+- `recorded_device_hours` 将各段占用设备数乘以时长后合计为卡时。`committed_fraction` 为有效训练占总卡时的比例。`device_hours_per_million` 按每百万有效工作量折算卡时。
+- 区间重叠时拒绝计算。有缺口时列出 `gaps` 和已记录的开销，整轮指标保留未知。时间线起止是否覆盖完整作业仍需对照调度记录。
 
-1. 根据最后保留的更新序列把作废工作归到 replay。重试后真正生效的一次计作 committed，不能重复计功。
-2. 把卡数变化处切开，各段按占用卡数乘秒数计费。排队不占卡但计入交付历时。
-3. 异步保存和训练重叠时，只把阻塞进度的部分切成 checkpoint，不能叠加计算。
-
-## 交付与限制
-
-只适合单个资源占用时间轴。输出包括有用更新卡时占比、重算量和整轮有效 token/s。若区间有空洞，已知卡时仅作已记录部分统计，撤回整轮指标。不会自动从日志猜测丢弃的更新。
-
-中断边界可先用 `training-resume-check` 和 `training-sample-audit` 确认，随后比对不同规模的 `training-scaling`。
-
-参考 [大规模训练中断与恢复](https://arxiv.org/html/2407.21783v3)
+[区间格式](examples/segments.csv) · [大规模训练中断与恢复](https://arxiv.org/html/2407.21783v3)

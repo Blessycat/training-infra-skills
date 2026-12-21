@@ -1,4 +1,4 @@
-# 两个输入就能开始
+# 训练日志与对照条件
 
 在仓库根目录执行。安装单个 Skill 时，改用自己的目录。命令只读取指定文件，默认打印中文表格。加 `--json` 以保存逐步记录。加 `--html` 输出单文件报告。两者互斥。另选新输出文件，避免覆盖旧结果。
 
@@ -17,16 +17,16 @@ JSON 输出的 `work_unit` 声明主要单位。统计分别存于 `samples_per_
 
 ## 普通文本
 
-支持一行一个优化器更新的 TorchTitan 风格日志，含 ANSI 颜色、科学计数和千位分隔。最小例子为 `step: 30 loss: 2.1`。可用字段如下。
+支持一行一个优化器更新的 TorchTitan 风格日志，含 ANSI 颜色、科学计数和千位分隔。每条记录包含更新编号及至少一项指标。
 
 ```text
-[rank0] step: 30 loss: 2.1 grad_norm: 0.7 memory: 32.8GiB(40%) tps: 2,048
+[rank0] step: 2 loss: 2.1 grad_norm: 0.7 memory: 32.8GiB(40%) tps: 2,048
 [rank0] elapsed_time_per_step: 120ms
 ```
 
 - `elapsed_time_per_step` 需要 s 或 ms。单独成行时只接到上一行同 Rank、同区段、尚未计时的更新。进程交错或夹杂其他日志时不会向前搜索。`seconds` 表示本次更新的秒数。
 - 日志的 `tps` 可能是单卡吞吐或打印区间的统计值。脚本只展示它，不乘以卡数。`memory` 读取 GiB 数字，最大值也只代表记录中的观测。
-- `effective_tokens`、`phase` 和 `attempt` 是可选扩展字段。不要假定框架原生打印它们。跳过 `validate step:`、`validation step:`、`eval step:` 和 `aux_loss step:`。
+- `effective_samples`、`effective_tokens`、`phase` 和 `attempt` 是可选扩展字段。不要假定框架原生打印它们。跳过 `validate step:`、`validation step:`、`eval step:` 和 `aux_loss step:`。
 - 有多个进程时用 `--rank-a 0 --rank-b 0`。没有标记的单进程文件不要加 Rank 参数。多进程混写且标记缺失时先按来源拆分。两侧 Rank 不同或仅有一侧带标记时，允许观察数值，性能判断保留为证据不足。两份无标记的单进程输入需自行确认相同统计视角。
 - 显式 `attempt` 内步号必须递增。未标注时每个 Rank 从区段 0 开始，步号不增就开新段，要求显式选择，例如 `--attempt-a 0 --attempt-b 1`。区段是候选边界，重复打印也可能分段。
 
@@ -35,7 +35,7 @@ JSON 输出的 `work_unit` 声明主要单位。统计分别存于 `samples_per_
 其他框架可转换成 UTF-8 `.jsonl` 或 `.ndjson`。每行一个对象，含非负整数 `step` 和至少一个指标。缺失时省略字段。未知键、重复键或错误类型会报错。只选取训练更新，其他调度日志留在原文件。
 
 ```json
-{"rank":0,"attempt":1,"step":30,"phase":"steady","loss":2.1,"grad_norm":0.7,"memory_gib":32.8,"seconds":0.12,"effective_tokens":16384}
+{"rank":0,"attempt":1,"step":2,"phase":"steady","loss":2.1,"grad_norm":0.7,"memory_gib":32.8,"seconds":0.12,"effective_tokens":16384}
 ```
 
 `phase` 支持 `steady`、`warmup`、`checkpoint` 和 `other`。显式非稳态记录始终排除。无标签行允许展示，没有明确窗口时不能认定稳态。`--steps FIRST LAST` 表示你已核实的连续稳态更新，含两端。缺步时不会插值。每 N 步才打印的一次区间平均或累计值不可直接换成逐步耗时。只有逐步工作量和逐步时间来自同一窗口，才能用来评估单步收益。

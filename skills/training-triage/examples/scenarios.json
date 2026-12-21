@@ -126,7 +126,7 @@
     "question": "改成融合内核，两轮训练谁的有效吞吐更高？",
     "expected": "training-run-compare",
     "avoid": "training-change-review",
-    "guard": "先对齐有效 token 和更新。"
+    "guard": "先对齐有效工作量的单位、统计范围和更新区间。"
   },
   {
     "question": "8 卡扩到 64 卡，强扩展还有多少效率？",

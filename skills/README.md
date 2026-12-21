@@ -55,7 +55,7 @@
 | --- | --- | --- |
 | [training-run-compare](training-run-compare/SKILL.md) | 比较两轮训练的有效吞吐、显存与数值变化。 | 两轮训练日志，可加固定条件和验收目标 |
 | [training-scaling](training-scaling/SKILL.md) | 核对强扩展和弱扩展效率、吞吐与单位成本。 | 各档卡数、试验编号、工作量与耗时 CSV |
-| [training-goodput](training-goodput/SKILL.md) | 统计训练有效产出、排队、保存和失败重算的卡时成本。 | 分配卡数、有效提交与重算区间 CSV |
+| [training-goodput](training-goodput/SKILL.md) | 统计训练有效产出、排队、保存和失败重算的卡时成本。 | 含设备数、区间类别和有效样本数或 token 数的 CSV |
 | [training-change-review](training-change-review/SKILL.md) | 评审训练补丁，核对当前代码版本的验证证据。 | 统一 diff，可加指定版本的测试证据清单 |
 
 ## 结果范围
