@@ -9,6 +9,7 @@ import sys
 import launch
 import native_logs as logs
 import preflight
+import project_config
 import startup
 
 
@@ -27,18 +28,18 @@ def script_candidate(path):
 
 
 def recipe_candidate(path):
-    if path.suffix not in {".toml", ".json"} or path.stat().st_size > 2**20:
+    if path.suffix not in {".toml", ".json", ".yaml", ".yml"} or path.stat().st_size > 2**20:
         return False
     with path.open(encoding="utf-8", errors="replace") as source:
         header = source.read(2**20)
     return bool(re.search(r'\[parallelism\]|"parallelism"\s*:|"train_micro_batch_size_per_gpu"\s*:'
-                          r'|"train_batch_size"\s*:', header))
+                          r'|"train_batch_size"\s*:|(?m:^\s*(parallelism|train_micro_batch_size_per_gpu|per_device_train_batch_size)\s*:)', header))
 
 
 def referenced(root, script, application):
     flag = launch.value(application, "--job.config_file", "--job.config-file", "--config",
                         "--config-file", "--config_file", "--deepspeed_config", "--deepspeed")
-    if flag and flag.endswith((".json", ".toml")) and "$" not in flag:
+    if flag and flag.endswith((".json", ".toml", ".yaml", ".yml")) and "$" not in flag:
         options = set()
         for base in (root, script.parent):
             candidate = (base / flag).resolve()
@@ -61,6 +62,8 @@ def simple_batch(application, doc, world, dp, issues, warnings):
             return None
         return int(raw)
 
+    if "per_device_train_batch_size" in doc and "train_micro_batch_size_per_gpu" not in doc:
+        doc = dict(doc, train_micro_batch_size_per_gpu=doc["per_device_train_batch_size"])
     local = count("train_micro_batch_size_per_gpu", "--micro-batch-size")
     total = count("train_batch_size", "--global-batch-size")
     acc = count("gradient_accumulation_steps", "--gradient-accumulation-steps")
@@ -127,7 +130,7 @@ def analyze(args):
     root = args.project.resolve()
     script, config = args.script, args.config
     if root.is_file():
-        if root.suffix.lower() in {".toml", ".json"}:
+        if root.suffix.lower() in {".toml", ".json", ".yaml", ".yml"}:
             config = root
         else:
             script = root
@@ -157,13 +160,20 @@ def analyze(args):
                 warnings.append("未在工程根目录或脚本所在目录找到训练入口，请核对工作目录和容器挂载")
     else:
         warnings.append("缺少可识别的启动脚本，未核对实际启动器")
-    if not config and args.project.is_dir():
-        config = choose(logs.files(root, recipe_candidate), "--config")
     doc = {}
+    if not config:
+        doc, config = project_config.resolve_titan(root, application, args, warnings)
+    if not config and args.project.is_dir() and not (args.recipe_module or args.recipe_name):
+        config = choose(logs.files(root, recipe_candidate), "--config")
     if config:
         result["config"] = str(config)
+        if config.stat().st_size > 8 * 2**20:
+            raise ValueError("配置超过 8 MiB，请确认输入是配方文件")
         raw = config.read_bytes()
-        doc = preflight.parse(raw, config.suffix.lower() == ".toml")
+        if config.suffix.lower() in (".yaml", ".yml"):
+            doc = project_config.yaml_recipe(raw)
+        elif config.suffix.lower() != ".py":
+            doc = preflight.parse(raw, config.suffix.lower() == ".toml")
         if "world_size" in doc:
             worlds["config"] = preflight.integer(doc["world_size"], "world_size")
     if args.log:
@@ -198,7 +208,9 @@ def analyze(args):
         warnings.append("world size 未知，用 --world-size 提供生效的全局进程数")
     elif len(set(worlds.values())) == 1:
         if config and ("parallelism" in doc or "training" in doc):
-            recipe = preflight.inspect(raw, world, toml=config.suffix.lower() == ".toml")
+            recipe = preflight.inspect(raw, world, document=doc)
+            if config.suffix == ".py":
+                recipe["file_only"] = True
             if any(t.startswith(("--training.", "--parallelism.")) for t in application):
                 warnings.append("启动命令含配方覆盖参数，文件值不能代表最终配置")
                 recipe["file_only"] = True
@@ -250,6 +262,8 @@ def main():
         parser.add_argument("--" + name, type=Path)
     for name in ("devices-per-node", "world-size", "devices", "data-replicas", "attempt"):
         parser.add_argument("--" + name, type=int)
+    parser.add_argument("--recipe-module", help="TorchTitan 配方模块名")
+    parser.add_argument("--recipe-name", help="TorchTitan 配置函数名")
     parser.add_argument("--job", help="sacct JobIDRaw")
     parser.add_argument("--clocks-aligned", action="store_true")
     parser.add_argument("--json", action="store_true")

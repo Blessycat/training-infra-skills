@@ -60,3 +60,20 @@ class ProjectTests(unittest.TestCase):
         result = self.cli("--data-replicas", 8, code=1)
         self.assertEqual(result["recipe"]["batch"]["global_samples"], 32)
         self.assertTrue(result["blockers"])
+
+    def test_python_recipe_never_executes(self):
+        file = self.root / "recipes.py"
+        file.write_text("from pathlib import Path\nPath('BAD').touch()\n"
+                        "def probe():\n"
+                        "    layout = ParallelismConfig(data_parallel_replicate_degree=1, data_parallel_shard_degree=-1,"
+                        " tensor_parallel_degree=2, context_parallel_degree=1, pipeline_parallel_degree=1,"
+                        " expert_parallel_degree=1)\n"
+                        "    return Trainer.Config(training=TrainingConfig(local_batch_size=2, global_batch_size=16,"
+                        " seq_len=512), parallelism=layout)\n")
+        self.script.write_text('N=$' + '{N:-4}\nFLAG=x torchrun --nproc-per-node=$N -m torchtitan.train '
+                               '--module recipes --config probe\n')
+        result = self.cli("--recipe-module", "recipes", "--recipe-name", "probe")
+        self.assertFalse((self.root / "BAD").exists())
+        self.assertEqual(result["recipe"]["mesh"]["dp"], 2)
+        self.assertEqual(result["recipe"]["batch"]["accumulation"], 4)
+        self.assertEqual(result["status"], "unverified")

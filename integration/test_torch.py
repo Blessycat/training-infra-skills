@@ -222,3 +222,9 @@ class TorchOutputs(unittest.TestCase):
         self.assertEqual(sum(unknown["routed_by_rank"]), 32)
         self.assertIsNone(unknown["accepted_by_rank"])
         self.assertIsNone(unknown["drop_fraction"])
+
+    def test_yaml_training_arguments(self):
+        p = self.root / "training.yaml"
+        p.write_text("per_device_train_batch_size: 2\ngradient_accumulation_steps: 4\n")
+        result = self.cli("training-preflight", p, "--world-size", 8, "--data-replicas", 4)
+        self.assertEqual(result["recipe"]["batch"]["global_samples"], 32)

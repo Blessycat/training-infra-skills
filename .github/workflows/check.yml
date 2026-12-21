@@ -23,8 +23,25 @@ jobs:
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
           python-version: ${{ matrix.python }}
-      - name: Run synthetic CPU-only tests
+      - name: Run offline regressions
         run: python3 -B scripts/check.py
+      - name: Read upstream TorchTitan launch and configuration sources
+        if: matrix.python == '3.12'
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          repository: pytorch/torchtitan
+          ref: 78e711b483c3bdd2085d59c6f399cd03500f328e
+          persist-credentials: false
+          path: upstream-torchtitan
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /run_train.sh
+            /torchtitan/config/configs.py
+            /torchtitan/config/parallelism.py
+            /torchtitan_recipes/tests/models/llama3.py
+      - name: Inspect the project without importing TorchTitan
+        if: matrix.python == '3.12'
+        run: python3 -IB integration/check_upstream.py upstream-torchtitan
 
   pytorch:
     if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name != github.repository
@@ -42,7 +59,7 @@ jobs:
           python-version: '3.11'
       - name: Install CPU PyTorch
         run: |
-          python -m pip install --only-binary=:all: numpy==2.2.6 safetensors==0.5.3
+          python -m pip install --only-binary=:all: numpy==2.2.6 safetensors==0.5.3 PyYAML==6.0.2
           python -m pip install --only-binary=:all: torch==2.8.0+cpu --index-url https://download.pytorch.org/whl/cpu
       - name: Analyze artifacts produced by PyTorch
         run: python -B -m unittest discover -s integration -v

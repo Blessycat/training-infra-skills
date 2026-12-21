@@ -44,7 +44,7 @@ def launcher_options(tokens):
     return tokens[:i]
 
 
-def command(parts, variables):
+def command(parts, variables, notes):
     """Expand only standalone literal assignments, without shell execution."""
     if not parts:
         return []
@@ -52,11 +52,18 @@ def command(parts, variables):
         parts = parts[1:]
     if len(parts) == 1 and re.fullmatch(r"[A-Za-z_]\w*=.*", parts[0]):
         key, val = parts[0].split("=", 1)
-        if re.fullmatch(r"[\w./-]+", val):
+        default = re.fullmatch(r"\$\{([A-Za-z_]\w*):?-([\w./-]+)\}", val)
+        if default and default[1] == key:
+            variables.setdefault(key, default[2])
+            if key in {"NGPU", "NNODES", "NPROC_PER_NODE", "MODULE", "CONFIG", "ENTRYPOINT"}:
+                notes.append(f"{key} 使用脚本中的环境默认值，需核实启动时覆盖")
+        elif re.fullmatch(r"[\w./-]+", val):
             variables[key] = val
         else:
             variables.pop(key, None)
         return []
+    while parts and re.fullmatch(r"[A-Za-z_]\w*=.*", parts[0]):
+        parts = parts[1:]
     clean = []
     for part in parts:
         prefix, sep, token = part.rpartition("=")
@@ -84,11 +91,17 @@ def analyze(args):
                 directives += shlex.split(line[7:], comments=True)
         elif line and not line.startswith("#"):
             seen = True
-            parts = command(shlex.split(line, comments=True), variables)
+            try:
+                parts = command(shlex.split(line, comments=True), variables, notes)
+            except ValueError:
+                notes.append(f"第 {i} 个逻辑行无法静态解析")
+                continue
             if not parts:
                 continue
             if Path(parts[0]).name in ("srun", "torchrun"):
                 commands.append(parts)
+    if any(t in script for t in ("if [", "if test ", "case ")) and commands:
+        notes.append("启动命令有条件分支，以下值只描述可识别的 torchrun 分支")
     nodes = number(value(directives, "--nodes", "-N"), "nodes", notes)
     per_node = number(value(directives, "--ntasks-per-node"), "ntasks-per-node", notes)
     total = number(value(directives, "--ntasks", "-n"), "ntasks", notes)
