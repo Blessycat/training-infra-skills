@@ -28,6 +28,6 @@ python3 "$S/scripts/resume.py" "$S/examples/continuous.json" "$S/examples/resume
 
 分别报告加载记录、进度衔接、下一次更新。未记录的项为未知，任一必要条件不成立就不报告更新等价。严格模式下发现摘要有差异，只能证明记录不同。
 
-样本不一致先用 `training-sample-audit`。同样本出现数值偏差再进入 `training-numerics-diff`。扩缩容、允许重放或只加载权重时改用对应恢复约定。
+输入和初始状态相同且出现数值偏差时，可使用 `training-numerics-diff` 核对执行记录。扩缩容、允许重放或只加载权重时改用对应恢复约定。
 
 [输入约定与反例](references/guide.md)　参考 [TorchTitan 优化器矩精度回归案例](https://github.com/pytorch/torchtitan/pull/4615)

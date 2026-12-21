@@ -30,13 +30,13 @@ class Library(unittest.TestCase):
         return self.call(ROOT / "scripts/toolbox.py", *args, **kwargs)
 
     def test_registry_and_links(self):
-        entries = [toolbox.INDEX["router"], *toolbox.INDEX["skills"]]
+        entries = toolbox.INDEX["skills"]
         installed = {p.parent.name for p in SKILLS.glob("*/SKILL.md")}
         self.assertEqual(len(installed), len(entries))
         self.assertEqual(installed, set(toolbox.NATIVE))
         for entry in entries:
             self.assertIn(entry["domain"], toolbox.INDEX["domains"])
-            self.assertIn(entry.get("next", entry["name"]), installed)
+            self.assertEqual(set(entry), {"name", "domain", "title", "kind", "demo"})
         external = toolbox.INDEX["external"]
         self.assertEqual(len(external), len({v["name"] for v in external}))
         self.assertFalse(installed & {v["name"] for v in external})
@@ -72,30 +72,52 @@ class Library(unittest.TestCase):
 
     def test_flat_and_rejected_targets(self):
         dest = self.cwd / "tools"
-        self.box("install", "training-triage", "--dest", dest, "--apply")
-        self.assertTrue((dest / "training-triage/SKILL.md").is_file())
+        self.box("install", "training-loss-spike", "--dest", dest, "--apply")
+        self.assertTrue((dest / "training-loss-spike/SKILL.md").is_file())
         self.box("install", "--all", "--dest", SKILLS, code=2)
-        self.box("install", "../training-triage", "--dest", dest, code=2)
+        self.box("install", "../training-loss-spike", "--dest", dest, code=2)
         self.box("install", "ascend-cluster-compare", "--dest", dest, code=2)
         self.box("install", "--all", "--domain", "launch", "--dest", dest, code=2)
         (dest / "data").symlink_to(self.cwd, target_is_directory=True)
         self.box("install", "--domain", "data", "--grouped", "--dest", dest, "--apply", code=2)
         self.assertFalse((self.cwd / "training-packing-check").exists())
 
-    def test_route_file_headers_and_prompt_examples(self):
-        sys.path.insert(0, str(toolbox.ROUTER / "scripts"))
-        import route
-        for entry in toolbox.INDEX["skills"]:
-            with self.subTest(name=entry["name"]):
-                self.assertEqual(route.dispatch(entry["ask"])["recommended"], entry["name"])
-                if entry["kind"] in {"recipe", "run-pair"} or entry["name"] == "fsdp2-profile-analysis":
-                    continue
-                cmd = toolbox.demo_command(entry, SKILLS / entry["name"])
-                example = next(Path(a.split("=", 1)[-1]) for a in cmd[3:] if "/examples/" in a)
-                self.assertEqual(route.detect(example), entry["kind"])
-        got = json.loads(self.box("route", "通信最短的卡是哪张？", "--kind", "step-csv", "--json"))
-        self.assertEqual(got["recommended"], "training-rank-skew")
-        self.assertIn("Rank 2", self.box("demo", got["recommended"]))
+    def test_direct_commands_and_domain_filter(self):
+        for domain in toolbox.INDEX["domains"]:
+            with self.subTest(domain=domain):
+                records = json.loads(self.box("list", "--domain", domain, "--json"))["records"]
+                expected = {n for n, entry in toolbox.NATIVE.items() if entry["domain"] == domain}
+                self.assertTrue(expected)
+                self.assertEqual({r["name"] for r in records}, expected)
+                self.assertTrue(all(r["availability"] == "bundled" for r in records))
+        self.assertIn("Rank 2", self.box("demo", "training-rank-skew"))
+
+    def test_complete_installation_uses_catalog(self):
+        dest = self.cwd / "all"
+        self.box("install", "--all", "--dest", dest, "--apply")
+        installed = {p.parent.name for p in dest.glob("*/SKILL.md")}
+        self.assertEqual(installed, set(toolbox.NATIVE))
+        self.assertEqual(installed, {p.name for p in dest.iterdir()})
+
+    def test_external_inventory(self):
+        item = toolbox.INDEX["external"][0]
+
+        def status(*args):
+            result = json.loads(self.box("msagent", "--json", "--domain", item["domain"], *args))
+            return next(s["availability"] for s in result["records"] if s["name"] == item["name"])
+
+        root = self.cwd / "upstream"
+        root.mkdir()
+        self.assertEqual(status(), "unchecked")
+        self.assertEqual(status("--msagent-root", root), "not_found")
+        p = root / item["path"]
+        p.parent.mkdir(parents=True)
+        p.write_text("---\nname: wrong\n---\n")
+        self.assertEqual(status("--msagent-root", root), "mismatched")
+        p.write_text(f"---\nname: {item['name']}\n---\n")
+        for base in (root, root / "skills", p.parent.parent):
+            self.assertEqual(status("--msagent-root", base), "metadata_found")
+        self.box("msagent", "--msagent-root", p, code=2)
 
     def test_comparison_report_feeds_spikes(self):
         a = SKILLS / "training-run-compare"
@@ -118,16 +140,16 @@ class Library(unittest.TestCase):
         script = ROOT / "examples/recovery.py"
         failed = self.call(script)
         self.assertIn("Rank 1 的 oom", failed)
-        self.assertIn("有效 token 差 0", failed)
-        self.assertIn("少读 D 共 1 次", failed)
-        self.assertIn("多读 C 共 1 次", failed)
+        self.assertIn("optimizer_dtype", failed)
+        self.assertIn("weights_after", failed)
+        self.assertIn("下一次更新 不一致", failed)
         partial = self.call(script, "--missing-rank")
         self.assertIn("无法确定全局先后", partial)
         self.assertNotIn("oom", partial.lower())
-        self.assertIn("少读 D", partial)
+        self.assertIn("optimizer_dtype", partial)
         fixed = self.call(script, "--fixed")
         self.assertIn("只覆盖这一次更新", fixed)
-        self.assertNotIn("多读", fixed)
+        self.assertNotIn("差异字段", fixed)
 
     def test_standalone_reader_tracks_the_reference_implementation(self):
         source = SKILLS / "fsdp2-profile-analysis/scripts/fsdp_profile/trace_stream.py"
@@ -137,11 +159,12 @@ class Library(unittest.TestCase):
     def test_catalog_covers_every_registered_entry(self):
         index = (SKILLS / "README.md").read_text(encoding="utf-8")
         ext = (ROOT / "catalog/msagent.md").read_text(encoding="utf-8")
-        for name, item in toolbox.NATIVE.items():
+        readme = (ROOT / "README.md").read_text(encoding="utf-8")
+        self.assertIn(f"{len(toolbox.NATIVE)} 个 Skill", readme)
+        for name in toolbox.NATIVE:
             self.assertIn(f"[{name}]({name}/SKILL.md)", index)
-            if name != toolbox.INDEX["router"]["name"]:
-                self.assertIn(item["ask"], index)
+            self.assertIn(f"](skills/{name}/SKILL.md)", readme)
         for item in toolbox.INDEX["external"]:
             origin = toolbox.INDEX["msagent_revision"] + "/" + item["path"]
             self.assertIn(origin, ext)
-            self.assertIn(item["ask"], ext)
+            self.assertIn(f"[{item['name']}]", ext)

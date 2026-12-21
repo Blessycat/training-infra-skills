@@ -1,8 +1,6 @@
 # Skill 目录
 
-[training-triage](training-triage/SKILL.md) 根据任务和当前材料筛选工具。已确定分析目标时，可以直接使用下表中的 Skill。命令行支持按 `--domain` 列出或安装同一领域的工具。
-
-通用检查从当前训练过程的输入、事件和统计单位出发。表中标明具体框架、设备或文件格式的工具，只在对应条件下使用。训练数据的检查分为样本消费、批次结构和任务特有的约束，各自可以单独执行。
+各 Skill 可以单独安装和运行。下表列出分析任务和所需输入。命令行支持通过 `--domain` 按领域列出或安装工具。
 
 ## 作业启动与资源 `launch`
 
@@ -17,8 +15,6 @@
 
 | Skill | 分析任务 | 输入 |
 | --- | --- | --- |
-| [training-sample-audit](training-sample-audit/SKILL.md) | 按更新和统计区间核对样本消费次数、身份和分片分配。 | 单份或两份消费记录，提供样本 ID 或数量 |
-| [training-batch-check](training-batch-check/SKILL.md) | 核对批次结构、输入与目标的批量维度，统计空值及有效目标。 | 每行一个批次的 JSONL、字段定义与批量轴，可选损失掩码 |
 | [training-packing-check](training-packing-check/SKILL.md) | 按序列打包边界检查跨文档预测、标签移位和填充区域。 | 明确采用独立文档边界的因果语言模型输入、标签和 cu_seqlens |
 | [training-rl-rollout-audit](training-rl-rollout-audit/SKILL.md) | 核对 RL 轨迹的生成、消费次数和策略版本差异。 | 带轨迹 ID、组和策略版本的生成及消费事件 |
 

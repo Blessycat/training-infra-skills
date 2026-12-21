@@ -10,9 +10,51 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 SKILLS = ROOT / "skills"
-ROUTER = SKILLS / "training-triage"
-INDEX = json.loads((ROUTER / "references/routes.json").read_text(encoding="utf-8"))
-NATIVE = {s["name"]: s for s in [INDEX["router"], *INDEX["skills"]]}
+INDEX = json.loads((ROOT / "catalog/index.json").read_text(encoding="utf-8"))
+NATIVE = {s["name"]: s for s in INDEX["skills"]}
+
+
+def presence(skill, base):
+    if base is None:
+        return "unchecked"
+    root = base.resolve()
+    rel = Path(skill["path"])
+    for candidate in (root / rel, root / Path(*rel.parts[1:]), root / skill["name"] / "SKILL.md"):
+        if not candidate.is_file() or not candidate.resolve().is_relative_to(root):
+            continue
+        with candidate.open("rb") as stream:
+            header = stream.read(16384).decode("utf-8-sig", "replace").replace("\r\n", "\n")
+        if header.startswith("---\n") and "\n---\n" in header:
+            body = header[4:].split("\n---\n", 1)[0]
+            names = re.findall(r"^name:[ \t]*(.+)$", body, re.M)
+            if len(names) == 1 and names[0].strip().strip("'\"") == skill["name"]:
+                return "metadata_found"
+        return "mismatched"
+    return "not_found"
+
+
+def show_catalog(args):
+    external = args.command == "msagent"
+    if external and args.msagent_root is not None and not args.msagent_root.is_dir():
+        raise ValueError("--msagent-root 应指向现有目录")
+    entries = INDEX["external"] if external else INDEX["skills"]
+    records = []
+    for item in entries:
+        if args.domain and args.domain != item["domain"]:
+            continue
+        status = presence(item, args.msagent_root) if external else "bundled"
+        records.append(dict(name=item["name"], title=item["title"], domain=item["domain"],
+                            kind=item["kind"], availability=status))
+    label = "msagent" if external else "native"
+    summary = f"{label} 共 {len(records)} 项"
+    details = [f"{s['name']}　{s['title']}　{s['kind']}　{s['availability']}" for s in records]
+    if args.json:
+        print(json.dumps(dict(schema="training-infra-skills/catalog/v1", summary=summary,
+                              details=details, records=records), ensure_ascii=False, indent=2))
+    else:
+        print(summary)
+        for line in details:
+            print(f"- {line}")
 
 
 def demo_command(skill, folder):
@@ -65,17 +107,14 @@ def install(args):
 
 
 def main(argv):
-    # Keep the router independently installable and its option parser in one place.
-    if argv and argv[0] in ("list", "route", "msagent"):
-        cmd = [sys.executable, "-B", str(ROUTER / "scripts/route.py")]
-        if argv[0] != "route":
-            cmd.extend(["--catalog", "native" if argv[0] == "list" else "msagent"])
-        return subprocess.run(cmd + argv[1:]).returncode
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     sub = parser.add_subparsers(dest="command", required=True)
-    sub.add_parser("list", help="列出本仓 Skill，支持 --domain")
-    sub.add_parser("route", help="按问题、--kind 和 --artifact 选工具")
-    sub.add_parser("msagent", help="列出上游可选工具，支持 --msagent-root")
+    for name, label in (("list", "列出本仓 Skill"), ("msagent", "列出可选的上游 Skill")):
+        command = sub.add_parser(name, help=label, allow_abbrev=False)
+        command.add_argument("--domain", choices=INDEX["domains"])
+        command.add_argument("--json", action="store_true", help="输出结构化目录")
+        if name == "msagent":
+            command.add_argument("--msagent-root", type=Path, help="核对现有上游目录的 Skill 名称")
     trial = sub.add_parser("demo", help="使用合成输入运行一个示例", allow_abbrev=False)
     trial.add_argument("name", choices=NATIVE)
     copy = sub.add_parser("install", help="预览安装计划，增加 --apply 才写入", allow_abbrev=False)
@@ -87,6 +126,9 @@ def main(argv):
     copy.add_argument("--apply", action="store_true")
     args = parser.parse_args(argv)
     try:
+        if args.command in ("list", "msagent"):
+            show_catalog(args)
+            return 0
         if args.command == "demo":
             return subprocess.run(demo_command(NATIVE[args.name], SKILLS / args.name)).returncode
         install(args)

@@ -2,20 +2,11 @@
 
 工具箱按训练工程任务组织。每个 Skill 负责一项可独立验证的工作，说明适用条件、所需输入、分析方法、输出和限制。[工具目录](skills/README.md)按作业启动、训练数据、数值、故障、性能和实验六个领域索引。
 
-## 工具的职责
+## Skill 的划分
 
-| 类型 | 选择依据 | 输出 |
-| --- | --- | --- |
-| 任务分流 | 当前目标、已有材料和用户明确提供的约束 | 推荐工具、选择依据和缺少的材料 |
-| 通用检查 | 训练过程中的配置、输入、事件、指标和统计范围 | 可复核的观测值、差异和未验证项 |
-| 专项检查 | 已确认的模型约定、框架实现、设备或文件格式 | 该实现和采集范围内的结论 |
-| 跨工具流程 | 一个工程任务涉及多类证据 | 需要传递的记录、执行条件和判断范围 |
+独立的 Skill 应当对应一项训练工程任务，有明确的输入、可复核的结果和独立的使用场景。单个字段的检查、数据转换和报告展示由相关工具内部处理。任务和判定方法相同且仅输入格式有差别时，优先扩展已有读取逻辑。
 
-通用检查只使用当前任务提供的条件。样本消费关注实际出现的样本和次数。批次检查关注字段、批量维度和有效目标。模型特有的预测规则由对应专项处理。任务、输入和判定方法相同，仅字段或格式有差别时，优先扩展已有读取逻辑。
-
-## 选择与衔接
-
-[training-triage](skills/training-triage/SKILL.md) 根据目标和输入筛选工具。识别到某种文件格式只能说明存在一类记录。缺少选择依据时返回未决结果。`action` 描述需要核实的条件，兼容字段 `next` 为空。已明确分析目标时，可以直接运行相应工具。
+## 跨工具流程
 
 [实验设计与验收](workflows/experiment.md)和[故障排查与恢复](workflows/recovery.md)说明如何组合工具。交接时保留作业与运行尝试、记录来源、进程和设备、更新范围、计量单位及原始证据位置。
 
@@ -26,14 +17,13 @@
 ## 目录与维护
 
 - `skills/<name>/` 可独立安装。`SKILL.md` 说明任务和使用方法，`scripts/` 存放计算逻辑，`references/` 存放补充说明。单个 Skill 无需导入其他 Skill 的私有模块。
-- [toolbox.py](scripts/toolbox.py) 读取 [routes.json](skills/training-triage/references/routes.json)，提供查询、安装和演示命令。`catalog/` 记录外部实现、适用条件和许可链接。
+- [toolbox.py](scripts/toolbox.py) 读取 [工具清单](catalog/index.json)，提供查询、安装和演示命令。`catalog/` 记录外部实现、适用条件和许可链接。
 - [tests](tests) 验证目录一致性、独立安装和跨工具数据传递。[实验](examples/walkthrough.py)和[恢复](examples/recovery.py)脚本使用合成数据。
 - 增加工具时同步更新索引、任务描述和独立安装测试。为通用任务准备不同训练设置的用例，为每项专项检查保留条件不满足时的反例。
 
 ## 外部工具与设计参考
 
 - 参考[按领域列问题和提示词的目录](https://github.com/Ascend/msagent/blob/9ffb1c767b3147cd6e4c5525143ee602dd0438e4/skills/README.md)，为每项列出分析任务、所需输入和检查范围。安装器支持平铺或按领域分组，参考[项目级安装位置](https://github.com/Ascend/msagent/blob/9ffb1c767b3147cd6e4c5525143ee602dd0438e4/src/msagent/skills/installer.py)及[清单发现机制](https://github.com/Ascend/msagent/blob/9ffb1c767b3147cd6e4c5525143ee602dd0438e4/src/msagent/skills/factory.py)。
-- 参考[快慢卡场景评测](https://github.com/Ascend/msagent/blob/9ffb1c767b3147cd6e4c5525143ee602dd0438e4/tests/benchmark/benchmarks/cluster_fast_slow_rank_skill.yaml)，为[问题集](skills/training-triage/examples/scenarios.json)记录应该选的工具、容易误选的工具和判断边界。CI 检查确定性的路由和脚本结果。`guard` 是人工复核回答时看的条件，未对模型自由回答打分。
 - 昇腾专项、msProbe 和算子工具见[可选入口](catalog/msagent.md)。只读清单，未复制上游实现。功能相近时，依据采集方式和文件格式选择对应实现。
 
 ## FSDP2 内部结构

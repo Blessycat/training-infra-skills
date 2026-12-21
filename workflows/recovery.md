@@ -15,14 +15,14 @@
 | 调度与启动记录 | 核对资源分配、进程到齐、输入准备和首次更新。具备 sacct 记录时可用[启动时间线](../skills/training-startup-timeline/SKILL.md) | 分开统计排队和已分配资源后的等待 |
 | 集合通信记录 | 在同一进程组配对调用顺序、形状和参与者。PyTorch Flight Recorder 导出可用[通信序列核对](../skills/training-collective-check/SKILL.md) | 超时日志只说明等待超过阈值，缺失的对端记录需要单独核实 |
 | 内存分配记录 | 核对请求大小、失败时刻、设备和并发占用。CUDA 分配器导出可用[显存快照分析](../skills/training-memory-snapshot/SKILL.md) | 单个时点的快照不能还原整个运行的峰值 |
-| 指标或输入异常 | 对齐[异常指标](../skills/training-loss-spike/SKILL.md)、原始日志、[批次结构](../skills/training-batch-check/SKILL.md)及实际更新 | 只有时间相关性时保留候选原因 |
+| 指标异常 | 对齐[异常指标](../skills/training-loss-spike/SKILL.md)、原始日志和实际更新 | 只有时间相关性时保留候选原因 |
 
 ## 3. 核对恢复边界
 
 先确定本次恢复要求保留哪些状态、允许重放的范围，以及中断发生在梯度累积周期的哪个位置。只恢复权重、完整续训和改变并行规模时的恢复，应分别按实际约定检查。
 
 1. 核实保存完成标记、分片完整性、版本和实际加载项。只有权重索引时，结论限于可见的文件与分片。
-2. 对齐最后保留的更新、恢复的游标和首次新提交。涉及数据重放时，按采样规则用[样本消费记录](../skills/training-sample-audit/SKILL.md)核对次数和身份。并行规模变化时按全局样本范围比较。
+2. 对齐最后保留的更新、恢复时的进度和首次新提交。并行规模变化时，依据实际恢复策略确认新旧进程组之间的状态映射。
 3. 要求严格复现且有同规模连续对照时，用 [training-resume-check](../skills/training-resume-check/SKILL.md) 核对相同边界的模型、优化器、随机状态、学习率、下一批和下一次更新。只有满足相同初始条件和输入时，才用[数值比对](../skills/training-numerics-diff/SKILL.md)追踪首次偏差。
 
 ## 4. 记录恢复结果

@@ -1,22 +1,16 @@
-# 什么时候用 msagent
+# msagent 专项工具
 
-同样是“这张卡慢”，只有三张卡的整步 CSV 时，可以先用 [training-rank-skew](../skills/training-rank-skew/SKILL.md) 查异常是否反复出现。手头有完整的 Ascend 集群采集时，直接看下面的集群快慢卡工具。需要解释下发间隙时再去查 Host 事件。
+以下 20 个 Skill 由上游维护。文件路径和名称核对到 [Ascend/msagent 的这一版](https://github.com/Ascend/msagent/tree/9ffb1c767b3147cd6e4c5525143ee602dd0438e4/skills)。使用时遵循[上游许可](https://github.com/Ascend/msagent/blob/9ffb1c767b3147cd6e4c5525143ee602dd0438e4/LICENSE)。本仓不分发或自动运行它们。
 
-这里维护 20 个可选入口。文件路径和名称核对到 [Ascend/msagent 的这一版](https://github.com/Ascend/msagent/tree/9ffb1c767b3147cd6e4c5525143ee602dd0438e4/skills)。这些 Skill 由上游维护，遵循[上游许可](https://github.com/Ascend/msagent/blob/9ffb1c767b3147cd6e4c5525143ee602dd0438e4/LICENSE)。本仓不分发或自动运行它们。
+`python3 scripts/toolbox.py msagent` 列出工具清单。`--domain` 可筛选领域，`--json` 输出结构化结果。使用 `--msagent-root` 指定上游项目根目录、`skills` 目录或现有安装目录后，脚本只核对 Skill 名称。
 
-```bash
-python3 scripts/toolbox.py route "快慢卡怎么查" --kind ascend-cluster
-python3 scripts/toolbox.py route "查梯度尖刺的源头" --kind grad-trend
-python3 scripts/toolbox.py msagent --msagent-root .msagent/skills
-```
-
-最后一条只在已经有上游目录时使用，也可传上游项目根或其 `skills` 目录。`metadata_found` 表示找到了同名清单，`mismatched` 表示文件名和声明不相符，`not_found` 表示没找到，`unchecked` 表示没检查。工具仅读取元数据，不校验版本、依赖和设备可用性。
+`metadata_found` 表示名称匹配，`mismatched` 表示声明不符，`not_found` 表示未找到，`unchecked` 表示未检查。设备、依赖和版本需要另行确认。
 
 从本仓切换到上游前，先带上作业、尝试、Rank、更新与采集 Step 对应、怀疑的区间以及未验证项。上游有的工具需要运行训练、采集或写报告，按实际任务权限决定是否执行。只在受控环境打开可信来源的快照。
 
 ## 采集、性能与拓扑
 
-| 上游 Skill | `--kind` | 你可以这样问 | 使用条件 |
+| 上游 Skill | 输入类型 | 任务 | 使用条件 |
 | --- | --- | --- | --- |
 | [ascend-profiler-collect-adaption](https://github.com/Ascend/msagent/blob/9ffb1c767b3147cd6e4c5525143ee602dd0438e4/skills/profiler/ascend-profiler-collect-adaption/SKILL.md) | `ascend-code` | 给训练脚本接入 Profiler，怎么控制采集窗口？ | 训练入口、框架版本和目标窗口。改代码及采集前另行确认 |
 | [ascend-profiler-data-validation](https://github.com/Ascend/msagent/blob/9ffb1c767b3147cd6e4c5525143ee602dd0438e4/skills/profiler/ascend-profiler-data-validation/SKILL.md) | `ascend-run` | 检查采集是否完整，少了哪些进程？ | 原始采集目录与预期的 Rank、Step 范围 |
@@ -32,7 +26,7 @@ python3 scripts/toolbox.py msagent --msagent-root .msagent/skills
 
 ## 精度、梯度与训推差异
 
-| 上游 Skill | `--kind` | 你可以这样问 | 使用条件 |
+| 上游 Skill | 输入类型 | 任务 | 使用条件 |
 | --- | --- | --- | --- |
 | [precision-debugger](https://github.com/Ascend/msagent/blob/9ffb1c767b3147cd6e4c5525143ee602dd0438e4/skills/accuracy/precision-debugger/SKILL.md) | `accuracy-case` | 换后端后输出乱码，先做什么对照？ | 可复现的错误输出、模型设置和可信对照 |
 | [compare-result-analyzer](https://github.com/Ascend/msagent/blob/9ffb1c767b3147cd6e4c5525143ee602dd0438e4/skills/accuracy/compare-result-analyzer/SKILL.md) | `msprobe-compare` | 看这份 compare 报表，哪些层数值超标？ | msProbe compare 导出的 CSV 或 XLSX |
@@ -44,7 +38,7 @@ python3 scripts/toolbox.py msagent --msagent-root .msagent/skills
 
 ## 算子开发
 
-| 上游 Skill | `--kind` | 你可以这样问 | 使用条件 |
+| 上游 Skill | 输入类型 | 任务 | 使用条件 |
 | --- | --- | --- | --- |
 | [msot-msopprof-operator-profiler](https://github.com/Ascend/msagent/blob/9ffb1c767b3147cd6e4c5525143ee602dd0438e4/skills/operator/msot-msopprof-operator-profiler/SKILL.md) | `ascend-op` | 用 msOpProf 核实这个算子的流水。 | 算子用例、对应版本工具链和上板或仿真环境 |
 | [mssanitizer-basic-usage](https://github.com/Ascend/msagent/blob/9ffb1c767b3147cd6e4c5525143ee602dd0438e4/skills/operator/mssanitizer-basic-usage/SKILL.md) | `ascend-op` | 这个自定义算子是否有内存越界？ | 可复现的 Ascend C 用例与受控的执行环境 |

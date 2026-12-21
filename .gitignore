@@ -34,7 +34,7 @@ ASCEND_PROFILER_OUTPUT/
 runs/
 checkpoints/
 wandb/
-# Explicitly allow reviewed synthetic inputs and the routing table (exact paths only).
+# Explicitly allow reviewed synthetic inputs and the toolbox catalog (exact paths only).
 !skills/training-preflight/examples/slots.json
 !skills/training-run-compare/examples/facts.json
 !skills/training-run-compare/examples/controlled.json
@@ -59,9 +59,5 @@ wandb/
 !skills/training-resume-check/examples/continuous.json
 !skills/training-resume-check/examples/resumed.json
 !skills/training-rl-rollout-audit/examples/events.jsonl
-!skills/training-sample-audit/examples/a.jsonl
-!skills/training-sample-audit/examples/b.jsonl
 !skills/training-scaling/examples/sweep.csv
-!skills/training-triage/examples/scenarios.json
-!skills/training-triage/references/routes.json
-!skills/training-batch-check/examples/batches.jsonl
+!catalog/index.json

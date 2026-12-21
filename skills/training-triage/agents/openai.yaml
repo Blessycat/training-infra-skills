@@ -1,4 +1,0 @@
-interface:
-  display_name: "按现象和材料选择工具"
-  short_description: "用户只有训练症状或材料，尚未确定用哪项 Skill 时，按问题和输入格式选择第一步"
-  default_prompt: "用 $training-triage 根据训练任务和已有记录选择分析工具，并说明必要的输入条件。"

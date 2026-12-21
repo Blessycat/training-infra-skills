@@ -1,0 +1,375 @@
+{
+  "domains": {
+    "launch": "作业启动与资源",
+    "data": "训练数据",
+    "correctness": "数值与收敛",
+    "reliability": "故障与续训",
+    "performance": "性能与集群",
+    "experiments": "实验与评审"
+  },
+  "skills": [
+    {
+      "name": "training-preflight",
+      "domain": "launch",
+      "title": "开跑前检查",
+      "kind": "recipe",
+      "demo": {
+        "path": "examples/demo.py",
+        "args": ""
+      }
+    },
+    {
+      "name": "training-launch-audit",
+      "domain": "launch",
+      "title": "Slurm 与 torchrun 启动核对",
+      "kind": "sbatch",
+      "demo": {
+        "path": "scripts/launch.py",
+        "args": "\"$S/examples/launch.sbatch\" --devices-per-node 8"
+      }
+    },
+    {
+      "name": "training-checkpoint-audit",
+      "domain": "launch",
+      "title": "权重分片与索引核对",
+      "kind": "safetensors",
+      "demo": {
+        "path": "scripts/shards.py",
+        "args": "\"$S/examples/model.safetensors.index.json\""
+      }
+    },
+    {
+      "name": "training-startup-timeline",
+      "domain": "launch",
+      "title": "提交到首次更新耗时拆解",
+      "kind": "sacct",
+      "demo": {
+        "path": "scripts/startup.py",
+        "args": "\"$S/examples/accounting.txt\" --job 42 --devices 8"
+      }
+    },
+    {
+      "name": "training-packing-check",
+      "domain": "data",
+      "title": "因果语言模型的序列边界检查",
+      "kind": "packs",
+      "demo": {
+        "path": "scripts/packing.py",
+        "args": "\"$S/examples/packs.jsonl\" --labels shifted --reset-positions"
+      }
+    },
+    {
+      "name": "training-rl-rollout-audit",
+      "domain": "data",
+      "title": "异步 RL 轨迹消费核对",
+      "kind": "rollouts",
+      "demo": {
+        "path": "scripts/rollouts.py",
+        "args": "\"$S/examples/events.jsonl\" --group-size 2 --max-lag 1 --max-uses 1"
+      }
+    },
+    {
+      "name": "training-loss-spike",
+      "domain": "correctness",
+      "title": "Loss 与梯度尖刺定位",
+      "kind": "metrics",
+      "demo": {
+        "path": "scripts/spikes.py",
+        "args": "\"$S/examples/metrics.csv\" --metric grad_norm --history 3 --factor 4"
+      }
+    },
+    {
+      "name": "training-numerics-diff",
+      "domain": "correctness",
+      "title": "前向、反向与更新数值比对",
+      "kind": "tensors",
+      "demo": {
+        "path": "scripts/numeric.py",
+        "args": "\"$S/examples/ref.jsonl\" \"$S/examples/new.jsonl\" --atol 1e-5 --rtol 1e-4"
+      }
+    },
+    {
+      "name": "training-failure-triage",
+      "domain": "reliability",
+      "title": "多进程训练故障排查",
+      "kind": "rank-logs",
+      "demo": {
+        "path": "scripts/triage.py",
+        "args": "0=\"$S/examples/rank0.txt\" 1=\"$S/examples/rank1.txt\" --world-size 2 --clocks-aligned"
+      }
+    },
+    {
+      "name": "training-collective-check",
+      "domain": "reliability",
+      "title": "集合通信序列核对",
+      "kind": "flight-recorder",
+      "demo": {
+        "path": "scripts/collectives.py",
+        "args": "--group 0 0=\"$S/examples/r0.json\" 1=\"$S/examples/r1.json\""
+      }
+    },
+    {
+      "name": "training-resume-check",
+      "domain": "reliability",
+      "title": "断点续训核验",
+      "kind": "resume",
+      "demo": {
+        "path": "scripts/resume.py",
+        "args": "\"$S/examples/continuous.json\" \"$S/examples/resumed.json\""
+      }
+    },
+    {
+      "name": "training-input-stalls",
+      "domain": "performance",
+      "title": "DataLoader 取数区间分析",
+      "kind": "trace",
+      "demo": {
+        "path": "scripts/loader.py",
+        "args": "\"$S/examples/input.json\""
+      }
+    },
+    {
+      "name": "training-kernel-hotspots",
+      "domain": "performance",
+      "title": "多流 Kernel 热点与重叠",
+      "kind": "trace",
+      "demo": {
+        "path": "scripts/kernels.py",
+        "args": "\"$S/examples/kernels.json\" --device 0"
+      }
+    },
+    {
+      "name": "training-memory-snapshot",
+      "domain": "performance",
+      "title": "CUDA 分配器快照核对",
+      "kind": "cuda-memory",
+      "demo": {
+        "path": "scripts/memory.py",
+        "args": "\"$S/examples/memory.json\" --device 0"
+      }
+    },
+    {
+      "name": "training-rank-skew",
+      "domain": "performance",
+      "title": "多步快慢 Rank 排查",
+      "kind": "step-csv",
+      "demo": {
+        "path": "scripts/skew.py",
+        "args": "0=\"$S/examples/r0.csv\" 1=\"$S/examples/r1.csv\" 2=\"$S/examples/r2.csv\" --ranks 0,1,2 --min-extra-us 1000 --min-steps 2"
+      }
+    },
+    {
+      "name": "training-moe-balance",
+      "domain": "performance",
+      "title": "MoE 专家与设备负载核对",
+      "kind": "experts",
+      "demo": {
+        "path": "scripts/balance.py",
+        "args": "\"$S/examples/router.csv\" --experts 4 --ep 2 --tokens 100 --top-k 2"
+      }
+    },
+    {
+      "name": "training-nccl-sweep",
+      "domain": "performance",
+      "title": "NCCL 通信基线对照",
+      "kind": "nccl-tests",
+      "demo": {
+        "path": "scripts/sweep.py",
+        "args": "\"$S/examples/before.json\" \"$S/examples/after.json\""
+      }
+    },
+    {
+      "name": "fsdp2-profile-analysis",
+      "domain": "performance",
+      "title": "FSDP2 逐层通信与预取",
+      "kind": "trace",
+      "demo": {
+        "path": "examples/make_demo.py",
+        "args": "--report"
+      }
+    },
+    {
+      "name": "training-run-compare",
+      "domain": "experiments",
+      "title": "对照实验验收",
+      "kind": "run-pair",
+      "demo": {
+        "path": "scripts/compare.py",
+        "args": "\"$S/examples/base.txt\" \"$S/examples/candidate.txt\" --facts \"$S/examples/facts.json\""
+      }
+    },
+    {
+      "name": "training-scaling",
+      "domain": "experiments",
+      "title": "强弱扩展与卡时效率",
+      "kind": "scaling",
+      "demo": {
+        "path": "scripts/scaling.py",
+        "args": "\"$S/examples/sweep.csv\" --mode strong --base 8"
+      }
+    },
+    {
+      "name": "training-goodput",
+      "domain": "experiments",
+      "title": "长训练有效产出与重算成本",
+      "kind": "ledger",
+      "demo": {
+        "path": "scripts/goodput.py",
+        "args": "\"$S/examples/segments.csv\""
+      }
+    },
+    {
+      "name": "training-change-review",
+      "domain": "experiments",
+      "title": "训练改动与验证证据评审",
+      "kind": "diff",
+      "demo": {
+        "path": "scripts/review.py",
+        "args": "\"$S/examples/change.diff\" --revision demo-v2 --claim-speed --evidence \"$S/examples/evidence.json\""
+      }
+    }
+  ],
+  "msagent_revision": "9ffb1c767b3147cd6e4c5525143ee602dd0438e4",
+  "external": [
+    {
+      "name": "ascend-profiler-collect-adaption",
+      "domain": "launch",
+      "title": "接入昇腾采集",
+      "kind": "ascend-code",
+      "path": "skills/profiler/ascend-profiler-collect-adaption/SKILL.md"
+    },
+    {
+      "name": "ascend-profiler-data-validation",
+      "domain": "performance",
+      "title": "昇腾采集完整性",
+      "kind": "ascend-run",
+      "path": "skills/profiler/ascend-profiler-data-validation/SKILL.md"
+    },
+    {
+      "name": "ascend-profiler-db-explorer",
+      "domain": "performance",
+      "title": "昇腾数据库查询",
+      "kind": "ascend-db",
+      "path": "skills/profiler/ascend-profiler-db-explorer/SKILL.md"
+    },
+    {
+      "name": "ascend-cluster-fast-slow-rank-detector",
+      "domain": "performance",
+      "title": "集群快慢卡",
+      "kind": "ascend-cluster",
+      "path": "skills/profiler/ascend-cluster-fast-slow-rank-detector/SKILL.md"
+    },
+    {
+      "name": "ascend-communication-analysis",
+      "domain": "performance",
+      "title": "HCCL 通信",
+      "kind": "ascend-db",
+      "path": "skills/profiler/ascend-communication-analysis/SKILL.md"
+    },
+    {
+      "name": "ascend-computation-analysis",
+      "domain": "performance",
+      "title": "昇腾计算侧分析",
+      "kind": "ascend-db",
+      "path": "skills/profiler/ascend-computation-analysis/SKILL.md"
+    },
+    {
+      "name": "ascend-schedule-analysis",
+      "domain": "performance",
+      "title": "Host 下发分析",
+      "kind": "ascend-db",
+      "path": "skills/profiler/ascend-schedule-analysis/SKILL.md"
+    },
+    {
+      "name": "ascend-npu-snapshot-analyzer",
+      "domain": "performance",
+      "title": "NPU 显存快照",
+      "kind": "npu-snapshot",
+      "path": "skills/profiler/ascend-npu-snapshot-analyzer/SKILL.md"
+    },
+    {
+      "name": "ascend-cluster-compare",
+      "domain": "performance",
+      "title": "两次集群采集对比",
+      "kind": "ascend-cluster-pair",
+      "path": "skills/profiler/ascend-cluster-compare/SKILL.md"
+    },
+    {
+      "name": "mindstudio-cpu-binding",
+      "domain": "performance",
+      "title": "CPU 亲和性",
+      "kind": "affinity",
+      "path": "skills/profiler/mindstudio-cpu-binding/SKILL.md"
+    },
+    {
+      "name": "op-mfu-calculator",
+      "domain": "performance",
+      "title": "单算子 MFU",
+      "kind": "op-shape",
+      "path": "skills/profiler/op-mfu-calculator/SKILL.md"
+    },
+    {
+      "name": "precision-debugger",
+      "domain": "correctness",
+      "title": "精度排查",
+      "kind": "accuracy-case",
+      "path": "skills/accuracy/precision-debugger/SKILL.md"
+    },
+    {
+      "name": "compare-result-analyzer",
+      "domain": "correctness",
+      "title": "msProbe 比对报告",
+      "kind": "msprobe-compare",
+      "path": "skills/accuracy/compare-result-analyzer/SKILL.md"
+    },
+    {
+      "name": "deterministic-calculation-analysis",
+      "domain": "correctness",
+      "title": "确定性复现",
+      "kind": "msprobe-dump",
+      "path": "skills/accuracy/deterministic-calculation-analysis/SKILL.md"
+    },
+    {
+      "name": "nan-overflow-detection",
+      "domain": "correctness",
+      "title": "多卡溢出定位",
+      "kind": "msprobe-dump",
+      "path": "skills/accuracy/nan-overflow-detection/SKILL.md"
+    },
+    {
+      "name": "spike-root-cause-analysis",
+      "domain": "correctness",
+      "title": "梯度尖刺追溯",
+      "kind": "grad-trend",
+      "path": "skills/accuracy/spike-root-cause-analysis/SKILL.md"
+    },
+    {
+      "name": "rl-consistency-analysis",
+      "domain": "correctness",
+      "title": "RL 训推一致性",
+      "kind": "train-infer-dump",
+      "path": "skills/accuracy/rl-consistency-analysis/SKILL.md"
+    },
+    {
+      "name": "train-infer-op-diff-scanner",
+      "domain": "correctness",
+      "title": "训推算子扫描",
+      "kind": "unified-rl-script",
+      "path": "skills/accuracy/train-infer-op-diff-scanner/SKILL.md"
+    },
+    {
+      "name": "msot-msopprof-operator-profiler",
+      "domain": "performance",
+      "title": "昇腾算子调优",
+      "kind": "ascend-op",
+      "path": "skills/operator/msot-msopprof-operator-profiler/SKILL.md"
+    },
+    {
+      "name": "mssanitizer-basic-usage",
+      "domain": "correctness",
+      "title": "昇腾算子异常检测",
+      "kind": "ascend-op",
+      "path": "skills/operator/mssanitizer-basic-usage/SKILL.md"
+    }
+  ]
+}
