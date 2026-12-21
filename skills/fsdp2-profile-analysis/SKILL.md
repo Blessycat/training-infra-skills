@@ -1,6 +1,6 @@
 ---
 name: fsdp2-profile-analysis
-description: 离线分析 PyTorch FSDP2 或 TorchTitan 训练的性能采集。用户给出 Ascend Profiler 导出、整步 CSV 或 torch.profiler Chrome Trace，想查某个 Step 为什么慢、AllGather 和 ReduceScatter 属于哪一层、参数预取是否及时、梯度同步、跨卡差异或两轮采集的性能变化时使用。若输入是训练日志，目标是核对有效吞吐与改动收益，优先使用 training-run-compare。不启动训练。
+description: 分析已确认使用 PyTorch FSDP2 的训练采集，核对逐层通信、预取、梯度同步及跨进程耗时。支持 Ascend Profiler 和 torch.profiler Chrome Trace。模块归因需要 FSDP2 框架标记和设备事件。仅有通信名称、训练框架名称或通用性能日志时，先核实实际并行实现和采集内容。
 ---
 
 # FSDP2 训练性能分析

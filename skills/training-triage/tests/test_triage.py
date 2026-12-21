@@ -97,8 +97,38 @@ class TriageTests(unittest.TestCase):
         for row, expected in [
             (dict(update=3, count=120), "training-sample-audit"),
             (dict(input_ids=[[2]], labels=[[5]]), "training-batch-check"),
-            (dict(input_ids=[2], labels=[5], cu_seqlens=[0, 1]), "training-packing-check"),
+            (dict(input_ids=[2], labels=[5], cu_seqlens=[0, 1]), None),
         ]:
             p.write_text(json.dumps(row))
             self.assertEqual(self.invoke("--artifact", p)["recommended"], expected)
         self.assertIsNone(self.invoke("未使用 packing", "--kind", "packs")["recommended"])
+
+    def test_one_record_can_support_distinct_questions(self):
+        p = self.tmp / "row"
+        p.write_text(json.dumps(dict(update=2, ids=[7, 8], input_ids=[2, 4, 8, 9],
+                                     labels=[4, -100, 9, -100], cu_seqlens=[0, 2, 4])))
+        self.assertIsNone(self.invoke("--artifact", p)["recommended"])
+        for goal, name in [
+                ("检查样本消费", "training-sample-audit"),
+                ("核对输入维度", "training-batch-check"),
+                ("序列打包，检查跨文档预测", "training-packing-check")]:
+            got = self.invoke(goal, "--artifact", p)
+            self.assertEqual(got["recommended"], name)
+        self.assertEqual(self.invoke("--artifact", p, "--kind", "samples")["recommended"],
+                         "training-sample-audit")
+
+    def test_implementation_markers_do_not_define_the_task(self):
+        for text in ("cu_seqlens", "检查序列打包后的数据", "查看 padding 比例", "检查有标签的数据"):
+            self.assertIsNone(target.dispatch(text)["recommended"])
+        self.assertIsNone(target.dispatch("检查样本消费", kind="packs")["recommended"])
+        self.assertEqual(target.dispatch("FSDP2 的训练，核对样本次数")["recommended"], "training-sample-audit")
+        self.assertIsNone(target.dispatch("FSDP1 通信归因")["recommended"])
+        self.assertEqual(target.dispatch("FSDP2 性能采集")["recommended"], "fsdp2-profile-analysis")
+        self.assertEqual(target.dispatch("cu_seqlens 之外只检查标签形状")["recommended"], "training-batch-check")
+
+    def test_mixed_rows_do_not_create_a_new_format(self):
+        p = self.tmp / "mixed"
+        p.write_text('{"cu_seqlens":[0, 1]}\n{"input_ids":[4],"labels":[5]}\n')
+        self.assertIsNone(target.detect(p))
+        p.write_text("start_s,end_s,devices,kind,samples\n0,5,4,committed,60\n")
+        self.assertEqual(self.invoke("--artifact", p)["recommended"], "training-goodput")

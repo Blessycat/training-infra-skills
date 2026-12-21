@@ -16,7 +16,7 @@ def normalize(s):
     return re.sub(r"\s+", "", s.casefold())
 
 
-def detect(path):
+def detect(path, preferred=None):
     """Look at a small prefix of a regular file. Never parse a dump or print the header."""
     if path.is_symlink() or not path.is_file():
         raise ValueError("--artifact 只接受普通文件")
@@ -51,19 +51,41 @@ def detect(path):
         keys = set(re.findall(r'"([A-Za-z0-9_]+)"\s*:', prefix))
         for kind, required in (
             ("flight-recorder", ("pg_config", "entries")), ("safetensors", ("weight_map",)),
-            ("packs", ("cu_seqlens", "labels")), ("trace", ("traceEvents",)),
+            ("trace", ("traceEvents",)),
             ("cuda-memory", ("blocks", "total_size")), ("resume", ("next_update", "boundary")),
-            ("samples", ("update", "ids")), ("samples", ("update", "count")),
-            ("batch", ("features", "labels")), ("batch", ("input_ids", "labels")),
             ("rollouts", ("event", "id", "policy")),
             ("tensors", ("input_id", "values", "slot")), ("nccl-tests", ("nccl_version", "results")),
         ):
             if set(required) <= keys:
                 return kind
-        if keys & {"step", "Step", "update"} and keys & {"grad_norm", "loss", "Value"}:
-            return "metrics"
         if "training-run-compare/v1" in prefix and "pairs" in keys:
             return "metrics"
+        # A single record may support several checks. Do not merge unrelated rows.
+        try:
+            row = json.loads(first)
+        except (ValueError, RecursionError):
+            try:
+                row = json.loads(prefix)
+            except (ValueError, RecursionError):
+                return None
+        if not isinstance(row, dict):
+            return None
+        fields = set(row)
+        possible = set()
+        if "update" in fields and fields & {"ids", "count"}:
+            possible.add("samples")
+        if fields & {"features", "input_ids"} and "labels" in fields:
+            possible.add("batch")
+        if {"input_ids", "labels", "cu_seqlens"} <= fields:
+            possible.add("packs")
+        if fields & {"step", "Step", "update"} and fields & {"grad_norm", "loss", "Value"}:
+            possible.add("metrics")
+        if preferred in possible:
+            return preferred
+        if "packs" in possible:
+            possible.discard("batch")
+        if possible:
+            return next(iter(possible)) if len(possible) == 1 else None
     if re.search(r"watchdog caught|collective operation timeout|out of memory|nccl watchdog", prefix, re.I):
         return "rank-logs"
     return None
@@ -96,14 +118,18 @@ def applicable(skill, query, kind, named):
         markers = r"(?:packing|packedsequence|序列打包|打包|拼接|cu_seqlens)"
         if re.search(r"(?:没有|没|无需|不|未|关闭|禁用|无|without|no)(?:开启|启用|使用|用|做|涉及|支持|开)?" + markers, query):
             return False
-        if kind == "packs" or "cu_seqlens" in query:
-            return True
-        return bool(re.search(markers, query) and re.search(
-            r"序列边界|文档|串样|标签|填充|padding|位置重置|移位|最后一个token|跨样本预测", query))
+        boundary_check = re.search(
+            r"序列边界|打包边界|文档边界|跨文档|独立文档|文档隔离|串样|位置重置|标签移位|最后一个token|跨样本预测",
+            query)
+        return bool(boundary_check and (kind == "packs" or re.search(markers, query)))
     if skill["name"] == "fsdp2-profile-analysis":
         if re.search(r"(?:没有|没|未|不|非|无|without|no)(?:启用|使用|用|涉及)?fsdp", query):
             return False
-        return "fsdp" in query
+        if "fsdp" not in query or re.search(r"fsdpv?1", query):
+            return False
+        return bool(re.search(
+            r"通信|预取|性能|采集|参数聚合|梯度同步|重叠|all.?gather|reduce.?scatter|profil|trace|步时|耗时",
+            query))
     return True
 
 
@@ -135,6 +161,11 @@ def dispatch(question, kind=None, base=None, domain=None):
     if not choices or len(choices) > 1 and choices[0][0] == choices[1][0]:
         possible = ([item[1] for item in choices if item[0] == choices[0][0]] if choices
                     else known if kind else [])
+        if kind == "packs" and not possible:
+            return dict(summary="已识别序列字段，尚未确定检查目标。",
+                        details=["核对样本消费需要更新编号和样本 ID 或数量。检查普通批次需要字段和批量轴。",
+                                 "检查跨文档预测还需确认独立文档约束和标签移位方式。"],
+                        kind=kind, recommended=None, candidates=[])
         return dict(summary="还不能选定工具。请补充一个现象和已有材料的类型。",
                     details=[s["name"] + "　" + s["needs"] for s in possible] or
                             ["请说明要核对的指标、现有文件和实际使用的训练框架或数据处理方式。"],
@@ -169,7 +200,11 @@ def analyze(args):
         return dict(summary=f"{args.catalog} 共 {len(records)} 项", details=lines, records=records)
     kind = args.kind
     if args.artifact:
-        detected = detect(args.artifact)
+        preferred = kind
+        if preferred is None and args.question:
+            intent = dispatch(args.question, domain=args.domain)["recommended"]
+            preferred = next((s["kind"] for s in NATIVE if s["name"] == intent), None)
+        detected = detect(args.artifact, preferred)
         if kind and detected and kind != detected:
             raise ValueError(f"声明的材料类型与文件特征 {detected} 不符，请核对")
         kind = kind or detected
