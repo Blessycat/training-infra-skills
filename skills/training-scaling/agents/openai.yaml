@@ -1,4 +1,0 @@
-interface:
-  display_name: "强弱扩展与卡时效率"
-  short_description: "比较多种卡数下的扩展效率、每卡吞吐和单位工作量卡时"
-  default_prompt: "用 $training-scaling 核对强扩展和弱扩展效率、吞吐与单位成本。"

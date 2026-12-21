@@ -27,7 +27,7 @@ class LaunchAuditTests(unittest.TestCase):
             self.assertNotIn("Traceback", p.stderr)
             return p.stderr
         data = json.loads(p.stdout)
-        self.assertEqual(data["schema"], "training-launch-audit/v1")
+        self.assertEqual(data["schema"], "training-preflight/launch/v1")
         return data
 
     def test_nested(self):

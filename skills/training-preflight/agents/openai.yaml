@@ -1,4 +1,4 @@
 interface:
-  display_name: "分布式长训前检查"
-  short_description: "核对并行分组、每步工作量、样本监督和短训证据，指出阻塞项与待验证风险"
-  default_prompt: "用 $training-preflight 核对训练配置、全局批量与梯度累积，列出短训待验证项。"
+  display_name: "训练启动检查"
+  short_description: "关联脚本、配方与首批训练日志，核对资源和并行配置"
+  default_prompt: "用 $training-preflight 关联脚本、配方与首批训练日志，核对资源和并行配置。"

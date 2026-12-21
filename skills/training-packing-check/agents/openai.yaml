@@ -1,4 +1,0 @@
-interface:
-  display_name: "因果语言模型序列边界检查"
-  short_description: "仅在已确认多文档独立训练时核对标签移位、文档边界和填充"
-  default_prompt: "用 $training-packing-check 按序列打包边界检查跨文档预测、标签移位和填充区域。"

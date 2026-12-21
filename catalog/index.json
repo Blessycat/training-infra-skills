@@ -1,231 +1,132 @@
 {
   "domains": {
-    "launch": "作业启动与资源",
-    "data": "训练数据",
-    "correctness": "数值与收敛",
+    "launch": "启动与权重",
     "reliability": "故障与续训",
-    "performance": "性能与集群",
-    "experiments": "实验与评审"
+    "correctness": "数值正确性",
+    "performance": "训练性能",
+    "communication": "通信基线",
+    "experiments": "实验对比"
   },
   "skills": [
     {
       "name": "training-preflight",
       "domain": "launch",
-      "title": "开跑前检查",
-      "kind": "recipe",
+      "title": "训练启动检查",
+      "kind": "工程目录、启动脚本、训练配置与调度记录",
+      "entry": "scripts/project.py",
       "demo": {
         "path": "examples/demo.py",
         "args": ""
       }
     },
     {
-      "name": "training-launch-audit",
+      "name": "safetensors-checkpoint-audit",
       "domain": "launch",
-      "title": "Slurm 与 torchrun 启动核对",
-      "kind": "sbatch",
-      "demo": {
-        "path": "scripts/launch.py",
-        "args": "\"$S/examples/launch.sbatch\" --devices-per-node 8"
-      }
-    },
-    {
-      "name": "training-checkpoint-audit",
-      "domain": "launch",
-      "title": "权重分片与索引核对",
-      "kind": "safetensors",
+      "title": "Safetensors 权重检查",
+      "kind": "模型目录、分片索引或单个权重文件",
+      "entry": "scripts/shards.py",
       "demo": {
         "path": "scripts/shards.py",
         "args": "\"$S/examples/model.safetensors.index.json\""
       }
     },
     {
-      "name": "training-startup-timeline",
-      "domain": "launch",
-      "title": "提交到首次更新耗时拆解",
-      "kind": "sacct",
-      "demo": {
-        "path": "scripts/startup.py",
-        "args": "\"$S/examples/accounting.txt\" --job 42 --devices 8"
-      }
-    },
-    {
-      "name": "training-packing-check",
-      "domain": "data",
-      "title": "因果语言模型的序列边界检查",
-      "kind": "packs",
-      "demo": {
-        "path": "scripts/packing.py",
-        "args": "\"$S/examples/packs.jsonl\" --labels shifted --reset-positions"
-      }
-    },
-    {
-      "name": "training-rl-rollout-audit",
-      "domain": "data",
-      "title": "异步 RL 轨迹消费核对",
-      "kind": "rollouts",
-      "demo": {
-        "path": "scripts/rollouts.py",
-        "args": "\"$S/examples/events.jsonl\" --group-size 2 --max-lag 1 --max-uses 1"
-      }
-    },
-    {
-      "name": "training-loss-spike",
-      "domain": "correctness",
-      "title": "Loss 与梯度尖刺定位",
-      "kind": "metrics",
-      "demo": {
-        "path": "scripts/spikes.py",
-        "args": "\"$S/examples/metrics.csv\" --metric grad_norm --history 3 --factor 4"
-      }
-    },
-    {
-      "name": "training-numerics-diff",
-      "domain": "correctness",
-      "title": "前向、反向与更新数值比对",
-      "kind": "tensors",
-      "demo": {
-        "path": "scripts/numeric.py",
-        "args": "\"$S/examples/ref.jsonl\" \"$S/examples/new.jsonl\" --atol 1e-5 --rtol 1e-4"
-      }
-    },
-    {
       "name": "training-failure-triage",
       "domain": "reliability",
-      "title": "多进程训练故障排查",
-      "kind": "rank-logs",
+      "title": "训练故障排查",
+      "kind": "进程日志、torchrun 目录与 Flight Recorder",
+      "entry": "scripts/triage.py",
       "demo": {
         "path": "scripts/triage.py",
         "args": "0=\"$S/examples/rank0.txt\" 1=\"$S/examples/rank1.txt\" --world-size 2 --clocks-aligned"
       }
     },
     {
-      "name": "training-collective-check",
-      "domain": "reliability",
-      "title": "集合通信序列核对",
-      "kind": "flight-recorder",
-      "demo": {
-        "path": "scripts/collectives.py",
-        "args": "--group 0 0=\"$S/examples/r0.json\" 1=\"$S/examples/r1.json\""
-      }
-    },
-    {
       "name": "training-resume-check",
       "domain": "reliability",
       "title": "断点续训核验",
-      "kind": "resume",
+      "kind": "Checkpoint、训练状态与恢复日志",
+      "entry": "scripts/resume.py",
       "demo": {
         "path": "scripts/resume.py",
         "args": "\"$S/examples/continuous.json\" \"$S/examples/resumed.json\""
       }
     },
     {
-      "name": "training-input-stalls",
-      "domain": "performance",
-      "title": "DataLoader 取数区间分析",
-      "kind": "trace",
+      "name": "training-numerics-debug",
+      "domain": "correctness",
+      "title": "训练数值排查",
+      "kind": "训练日志、指标历史与逐层张量采样",
+      "entry": "scripts/spikes.py",
       "demo": {
-        "path": "scripts/loader.py",
+        "path": "scripts/spikes.py",
+        "args": "\"$S/examples/metrics.csv\" --metric grad_norm --history 3 --factor 4"
+      }
+    },
+    {
+      "name": "training-step-analysis",
+      "domain": "performance",
+      "title": "训练单步分析",
+      "kind": "PyTorch Profiler Trace",
+      "entry": "scripts/analyze.py",
+      "demo": {
+        "path": "scripts/analyze.py",
         "args": "\"$S/examples/input.json\""
-      }
-    },
-    {
-      "name": "training-kernel-hotspots",
-      "domain": "performance",
-      "title": "多流 Kernel 热点与重叠",
-      "kind": "trace",
-      "demo": {
-        "path": "scripts/kernels.py",
-        "args": "\"$S/examples/kernels.json\" --device 0"
-      }
-    },
-    {
-      "name": "training-memory-snapshot",
-      "domain": "performance",
-      "title": "CUDA 分配器快照核对",
-      "kind": "cuda-memory",
-      "demo": {
-        "path": "scripts/memory.py",
-        "args": "\"$S/examples/memory.json\" --device 0"
       }
     },
     {
       "name": "training-rank-skew",
       "domain": "performance",
-      "title": "多步快慢 Rank 排查",
-      "kind": "step-csv",
+      "title": "跨 Rank 性能分析",
+      "kind": "多进程日志、Ascend 采集与 MoE 路由统计",
+      "entry": "scripts/skew.py",
       "demo": {
         "path": "scripts/skew.py",
         "args": "0=\"$S/examples/r0.csv\" 1=\"$S/examples/r1.csv\" 2=\"$S/examples/r2.csv\" --ranks 0,1,2 --min-extra-us 1000 --min-steps 2"
       }
     },
     {
-      "name": "training-moe-balance",
-      "domain": "performance",
-      "title": "MoE 专家与设备负载核对",
-      "kind": "experts",
-      "demo": {
-        "path": "scripts/balance.py",
-        "args": "\"$S/examples/router.csv\" --experts 4 --ep 2 --tokens 100 --top-k 2"
-      }
-    },
-    {
-      "name": "training-nccl-sweep",
-      "domain": "performance",
-      "title": "NCCL 通信基线对照",
-      "kind": "nccl-tests",
-      "demo": {
-        "path": "scripts/sweep.py",
-        "args": "\"$S/examples/before.json\" \"$S/examples/after.json\""
-      }
-    },
-    {
       "name": "fsdp2-profile-analysis",
       "domain": "performance",
-      "title": "FSDP2 逐层通信与预取",
-      "kind": "trace",
+      "title": "FSDP2 通信分析",
+      "kind": "Ascend Profiler 目录或 PyTorch Trace",
+      "entry": "scripts/analyze_profile.py",
       "demo": {
         "path": "examples/make_demo.py",
         "args": "--report"
       }
     },
     {
+      "name": "training-memory-analysis",
+      "domain": "performance",
+      "title": "训练显存分析",
+      "kind": "分配器快照与 OOM 日志",
+      "entry": "scripts/memory.py",
+      "demo": {
+        "path": "scripts/memory.py",
+        "args": "\"$S/examples/memory.json\" --device 0"
+      }
+    },
+    {
+      "name": "training-nccl-sweep",
+      "domain": "communication",
+      "title": "NCCL 通信基线",
+      "kind": "nccl-tests 标准输出或 -J 结果",
+      "entry": "scripts/sweep.py",
+      "demo": {
+        "path": "scripts/sweep.py",
+        "args": "\"$S/examples/before.json\" \"$S/examples/after.json\""
+      }
+    },
+    {
       "name": "training-run-compare",
       "domain": "experiments",
-      "title": "对照实验验收",
-      "kind": "run-pair",
+      "title": "训练实验对比",
+      "kind": "两轮训练日志或多种设备规模的运行记录",
+      "entry": "scripts/compare.py",
       "demo": {
         "path": "scripts/compare.py",
         "args": "\"$S/examples/base.txt\" \"$S/examples/candidate.txt\" --facts \"$S/examples/facts.json\""
-      }
-    },
-    {
-      "name": "training-scaling",
-      "domain": "experiments",
-      "title": "强弱扩展与卡时效率",
-      "kind": "scaling",
-      "demo": {
-        "path": "scripts/scaling.py",
-        "args": "\"$S/examples/sweep.csv\" --mode strong --base 8"
-      }
-    },
-    {
-      "name": "training-goodput",
-      "domain": "experiments",
-      "title": "长训练有效产出与重算成本",
-      "kind": "ledger",
-      "demo": {
-        "path": "scripts/goodput.py",
-        "args": "\"$S/examples/segments.csv\""
-      }
-    },
-    {
-      "name": "training-change-review",
-      "domain": "experiments",
-      "title": "训练改动与验证证据评审",
-      "kind": "diff",
-      "demo": {
-        "path": "scripts/review.py",
-        "args": "\"$S/examples/change.diff\" --revision demo-v2 --claim-speed --evidence \"$S/examples/evidence.json\""
       }
     }
   ],

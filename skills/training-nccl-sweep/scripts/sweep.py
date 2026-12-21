@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 import sys
 import math
+import gzip
 import re
 
 
@@ -16,8 +17,8 @@ def unique(pairs):
     return data
 
 
-def read_object(path):
-    data = json.loads(path.read_text(encoding="utf-8-sig"), object_pairs_hook=unique)
+def read_object(content):
+    data = json.loads(content, object_pairs_hook=unique)
     if not isinstance(data, dict):
         raise ValueError("需要 JSON 对象")
     return data
@@ -45,8 +46,92 @@ def numeric(x):
     return type(x) in (int, float) and math.isfinite(x) and x >= 0
 
 
-def read_sweep(path):
-    data = read_object(path)
+def text_sweep(body, program_hint):
+    """Use column names so extended per-iteration columns cannot shift in-place metrics."""
+    programs, layout, rows = set(), [], {}
+    conditions = dict.fromkeys(CONDITIONS + ("rank_groups", "nccl_version"))
+    check, positions, footer, header_count = None, None, None, 0
+    for number, line in enumerate(body.splitlines(), 1):
+        line = line.strip()
+        if not line:
+            continue
+        program = re.search(r"Collective test (?:starting|concluded):\s*(\S+)", line)
+        if program:
+            programs.add(Path(program[1]).name)
+        if line.startswith("#"):
+            cols = line[1:].split()
+            if cols[:5] == ["size", "count", "type", "redop", "root"]:
+                header_count += 1
+                if "cputime" in cols:
+                    raise ValueError("主机计时不能用作设备计时")
+                positions = [i for i, col in enumerate(cols) if col == "time"]
+                if len(positions) != 2 or any(cols[i:i+4] != ["time", "algbw", "busbw", "#wrong"]
+                                              for i in positions):
+                    raise ValueError("表头中缺少两组 time/algbw/busbw/#wrong")
+                conditions["per_iter_timing"] = int("i_p99" in cols)
+            if "nThread" in line:
+                for field, key in (("nThread", "nthreads"), ("nGpus", "ngpus"), ("warmup iters:", "warmup_iters"),
+                                   ("agg iters:", "aggregated_iterations"), ("graph:", "graph")):
+                    value = re.search(r"\b" + field + r"\s*(\d+)", line)
+                    if value:
+                        conditions[key] = int(value[1])
+                tests = re.search(r"warmup iters:\s*\d+\s+iters:\s*(\d+)", line)
+                if tests:
+                    conditions["iterations"] = int(tests[1])
+            valid = re.search(r"\bvalidation:\s*(\d+)", line)
+            if valid:
+                check = int(valid[1])
+            device = re.search(r"Rank\s+(\d+)\s+Group\s+(\d+)", line)
+            if device:
+                layout.append((int(device[2]), int(device[1])))
+            errors = re.search(r"Out of bounds values\s*:\s*(\d+)", line)
+            if errors:
+                footer = int(errors[1])
+            continue
+        if not positions or not re.match(r"^\d+\s+\d+\s+", line):
+            continue
+        cells = line.split()
+        if len(cells) < positions[1] + 4:
+            raise ValueError(f"第 {number} 行数据截断或只含一种模式")
+        key = (int(cells[0]), int(cells[1]), cells[2], cells[3], str(int(cells[4])))
+        for mode, i in zip(("out_of_place", "in_place"), positions):
+            if key + (mode,) in rows:
+                raise ValueError(f"第 {number} 行档位重复，请指定单次测量")
+            us, bw, wrong = cells[i], cells[i+2], cells[i+3]
+            us, bw, wrong = (None if x.upper() in ("N/A", "-") else float(x) for x in (us, bw, wrong))
+            if numeric(wrong) and wrong > 0:
+                status = "incorrect"
+            elif check == 0 or not numeric(wrong):
+                status = "unchecked"
+            elif not numeric(us) or us <= 0 or not numeric(bw):
+                status = "no_device_measurement"
+            else:
+                status = "valid"
+            rows[key + (mode,)] = dict(line=number, status=status, bus_gbps=bw if numeric(bw) else None,
+                                       us=us if numeric(us) else None, iterations=None)
+    if len(set(layout)) != len(layout) or header_count > 1 or len(programs) > 1:
+        raise ValueError("同一文件有多次测量或重复设备")
+    if not rows:
+        raise ValueError("缺少 nccl-tests 标准表头或结果行")
+    conditions["rank_groups"] = sorted(layout) or None
+    conditions["validation"] = check
+    conditions["out_of_bounds"] = footer
+    if footer and not any(v["status"] == "incorrect" for v in rows.values()):
+        for item in rows.values():
+            item["status"] = "validation_failed"
+    if program_hint and programs and program_hint not in programs:
+        raise ValueError("--program 与日志中的测试程序冲突")
+    return next(iter(programs), program_hint), conditions, rows
+
+
+def read_sweep(path, program_hint=None):
+    if program_hint and not re.fullmatch(r"[A-Za-z0-9_]+_perf", program_hint):
+        raise ValueError("--program 需要测试程序名")
+    with (gzip.open if path.suffix == ".gz" else open)(path, "rt", encoding="utf-8-sig") as src:
+        body = src.read()
+    if not body.lstrip().startswith("{"):
+        return text_sweep(body, program_hint)
+    data = read_object(body)
     args, config, results = (data.get(k) for k in ("args", "config", "results"))
     if data.get("version") != 4 or not isinstance(config, dict) or not isinstance(results, list) or not results:
         raise ValueError("需要 nccl-tests 格式 v4 的非空 -J 结果")
@@ -55,6 +140,8 @@ def read_sweep(path):
     program = Path(args[0]).name
     if not re.fullmatch(r"[A-Za-z0-9_]+_perf", program):
         raise ValueError("无法识别集合通信测试程序名")
+    if program_hint and program_hint != program:
+        raise ValueError("--program 与 JSON 记录冲突")
     devices = config.get("devices")
     if not isinstance(devices, list) or not devices or not all(isinstance(d, dict) for d in devices):
         raise ValueError("缺少设备分组记录")
@@ -64,6 +151,8 @@ def read_sweep(path):
     check = integer(config.get("validation"), "validation")
     conditions = {k: config.get(k) for k in CONDITIONS}
     conditions["rank_groups"] = layout
+    conditions["validation"] = check
+    conditions["out_of_bounds"] = None
     conditions["nccl_version"] = data.get("nccl_version")
     rows = {}
     for index, row in enumerate(results):
@@ -94,8 +183,16 @@ def read_sweep(path):
 
 
 def analyze(args):
-    a, ca, before = read_sweep(args.before)
-    b, cb, after = read_sweep(args.after)
+    a, ca, before = read_sweep(args.before, args.program)
+    if not args.after:
+        results = [dict(zip(IDENTITY, k), **v) for k, v in sorted(before.items())]
+        details = [f"{r['size']} B {r['type']} {r['placement']}　{r['us']} us，{r['bus_gbps']} GB/s，"
+                   f"{r['status']}" for r in results]
+        return dict(summary=f"{a or '未知程序'}　{len(results)} 个档位", details=details,
+                    rows=results, config=ca)
+    b, cb, after = read_sweep(args.after, args.program)
+    if not a or not b:
+        raise ValueError("旧版日志未记录集合通信名称，请用 --program 指明两轮相同的测试程序")
     if a != b:
         raise ValueError("两次测试的集合通信不同")
     changed = sorted(k for k in ca if ca[k] != cb[k])
@@ -122,7 +219,8 @@ def analyze(args):
 def main():
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument("before", type=Path)
-    parser.add_argument("after", type=Path)
+    parser.add_argument("after", type=Path, nargs="?")
+    parser.add_argument("--program", help="仅当两次测试为同一个 *_perf 程序时指定")
     parser.add_argument("--json", action="store_true", help="输出结构化结果")
     args = parser.parse_args()
     try:
@@ -134,7 +232,7 @@ def main():
             print(result["summary"])
             for note in result.get("details", []):
                 print(f"- {note}")
-    except (ValueError, OSError, OverflowError, RecursionError) as exc:
+    except (ValueError, OSError, OverflowError, RecursionError, EOFError) as exc:
         print(f"输入无法使用　{exc}", file=sys.stderr)
         return 2
     return 0

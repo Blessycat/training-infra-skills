@@ -27,7 +27,7 @@ class StartupTimelineTests(unittest.TestCase):
             self.assertNotIn("Traceback", p.stderr)
             return p.stderr
         data = json.loads(p.stdout)
-        self.assertEqual(data["schema"], "training-startup-timeline/v1")
+        self.assertEqual(data["schema"], "training-preflight/startup/v1")
         return data
 
     def test_queue(self):

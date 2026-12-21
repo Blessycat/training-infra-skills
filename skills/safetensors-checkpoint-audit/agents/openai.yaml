@@ -1,0 +1,4 @@
+interface:
+  display_name: "Safetensors 权重检查"
+  short_description: "核对权重索引、分片、张量形状和数据区边界"
+  default_prompt: "用 $safetensors-checkpoint-audit 核对权重索引、分片、张量形状和数据区边界。"

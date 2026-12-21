@@ -22,7 +22,7 @@ python3 "$S/scripts/triage.py" 0="$S/examples/rank0.txt" 1="$S/examples/rank1.tx
 
 1. 先核实进程总数与日志覆盖，逐个 Rank 查显存、非有限值、数据读取、通信和退出事件。
 2. 把首个可信异常和随后的错误传播分开。比较首行时间与原始记录，检查日志缓冲和时钟偏差。
-3. 有集合通信转储时用 `training-collective-check` 复核同一进程组。恢复后再用 `training-resume-check` 核验更新。
+3. 有集合通信转储时用 `training-failure-triage` 复核同一进程组。恢复后再用 `training-resume-check` 核验更新。
 
 ## 交付与限制
 

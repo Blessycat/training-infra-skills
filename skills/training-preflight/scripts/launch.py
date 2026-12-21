@@ -162,7 +162,7 @@ def main():
     args = parser.parse_args()
     try:
         result = analyze(args)
-        result["schema"] = "training-launch-audit/v1"
+        result["schema"] = "training-preflight/launch/v1"
         if args.json:
             print(json.dumps(result, ensure_ascii=False, indent=2, allow_nan=False))
         else:

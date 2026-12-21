@@ -1,55 +1,23 @@
-# 训练 Infra 工程师的 Skill 工具箱
+# 工具箱设计
 
-工具箱按训练工程任务组织。每个 Skill 负责一项可独立验证的工作，说明适用条件、所需输入、分析方法、输出和限制。[工具目录](skills/README.md)按作业启动、训练数据、数值、故障、性能和实验六个领域索引。
+仓库按训练基础设施工程师需要完成的任务划分 Skill。一个入口负责一项可以独立验收的工作，包含输入识别、分析、限制、下一步复核和回归测试。同一份采集上的多个统计视角共用一个入口。后端有专门语义且需要独立证据时，保留专项工具。
 
-## Skill 的划分
+## 组织
 
-独立的 Skill 应当对应一项训练工程任务，有明确的输入、可复核的结果和独立的使用场景。单个字段的检查、数据转换和报告展示由相关工具内部处理。任务和判定方法相同且仅输入格式有差别时，优先扩展已有读取逻辑。
+- `skills/<name>/SKILL.md` 说明触发条件、工作步骤和交付内容。`agents/openai.yaml` 提供安装后的显示名称与提示。
+- `scripts/` 存放主入口、解析器和可单独使用的专项脚本。单独复制 Skill 目录后不依赖仓库根目录或兄弟目录。
+- `catalog/index.json` 是本仓入口、领域、示例与外部索引的清单。`toolbox.py run` 按名称执行登记脚本，调用方决定任务和输入。
+- `native_logs.py` 随使用它的工具独立分发，`trace_stream.py` 在单步分析与 FSDP2 分析中保持一致。仓库测试逐字节比对共享解析器。
+- `workflows/` 说明如何复用原始材料以及何时可以跨工具关联。结果文件只在确有语义衔接时传递。默认不要求整理中间表。
 
-## 跨工具流程
+## 输入与输出
 
-[实验设计与验收](workflows/experiment.md)和[故障排查与恢复](workflows/recovery.md)说明如何组合工具。交接时保留作业与运行尝试、记录来源、进程和设备、更新范围、计量单位及原始证据位置。
+接受原始工程、日志目录、训练状态文件或采集目录。无法从材料中恢复的内容，优先提供低开销、可关闭的训练端采集方法。在同名文件、多个重试、多个进程或多个模型可能混用时，显式选择输入。
 
-- 训练日志按更新、有效工作量和墙钟时间比较。标量检查可读取对比报告中的共同记录，完整时间范围需要原始日志。
-- 性能采集按进程、设备和事件窗口分析。将设备事件用于解释训练更新前，需要查明两种时间轴的对应关系。
-- 续训核验按实际保存边界和恢复约定检查。将数值偏差归到具体调用前，需要核对输入、初始状态和调用顺序。
+报告应有来源路径、行号、步号、时间窗口或张量名等复核依据。区分现场观察、推断和待验证项。支持文本结果和机器可读输出。时间单位、吞吐统计范围、跳过区间与阈值应清楚可查。日志行、路径和名称均按数据处理。
 
-## 目录与维护
+## 验收
 
-- `skills/<name>/` 可独立安装。`SKILL.md` 说明任务和使用方法，`scripts/` 存放计算逻辑，`references/` 存放补充说明。单个 Skill 无需导入其他 Skill 的私有模块。
-- [toolbox.py](scripts/toolbox.py) 读取 [工具清单](catalog/index.json)，提供查询、安装和演示命令。`catalog/` 记录外部实现、适用条件和许可链接。
-- [tests](tests) 验证目录一致性、独立安装和跨工具数据传递。[实验](examples/walkthrough.py)和[恢复](examples/recovery.py)脚本使用合成数据。
-- 增加工具时同步更新索引、任务描述和独立安装测试。为通用任务准备不同训练设置的用例，为每项专项检查保留条件不满足时的反例。
+修改工具时同步更新说明、目录、独立安装测试和实际入口的端到端测试。测试至少包含正常输入、缺失证据和容易误判的反例。涉及训练框架的路径还应覆盖由该框架生成的训练产物。禁止提交实际作业的日志、权重、采集、认证信息和用户路径。
 
-## 外部工具与设计参考
-
-- 参考[按领域列问题和提示词的目录](https://github.com/Ascend/msagent/blob/9ffb1c767b3147cd6e4c5525143ee602dd0438e4/skills/README.md)，为每项列出分析任务、所需输入和检查范围。安装器支持平铺或按领域分组，参考[项目级安装位置](https://github.com/Ascend/msagent/blob/9ffb1c767b3147cd6e4c5525143ee602dd0438e4/src/msagent/skills/installer.py)及[清单发现机制](https://github.com/Ascend/msagent/blob/9ffb1c767b3147cd6e4c5525143ee602dd0438e4/src/msagent/skills/factory.py)。
-- 昇腾专项、msProbe 和算子工具见[可选入口](catalog/msagent.md)。只读清单，未复制上游实现。功能相近时，依据采集方式和文件格式选择对应实现。
-
-## FSDP2 内部结构
-
-逐层归因、预取、梯度同步和跨卡差异共用一份事件及窗口。把这些计算放在同一入口，便于复查报告里的分母和关联证据。
-
-### 代码按证据分工
-
-脚本入口在 [scripts](skills/fsdp2-profile-analysis/scripts)，内部代码在 [fsdp_profile](skills/fsdp2-profile-analysis/scripts/fsdp_profile)。只想用工具可以跳过这一节，直接看[命令示例](skills/fsdp2-profile-analysis/references/commands.md)。
-
-| 改动 | 主要位置 | 要守住的边界 |
-| --- | --- | --- |
-| 适配新的导出格式或字段 | `ascend.py`、`ascend_links.py`、`trace_stream.py` | 在读取时处理单位、设备和连接索引。证据不足时只交出能确认的记录 |
-| 调整窗口、并发或跨卡统计 | `timeline.py`、`windows.py`、`exposure.py`、`timing.py` | 区间用整数纳秒，按交集切分。组级和实例级各自加回未掩盖通信总量 |
-| 适配新版本 FSDP 标记 | `fsdp.py`、`prefetch.py` | 只消费规范化事件。模块、方向、拷出与需求时刻分别判断 |
-| 新增排查建议或报告视图 | `triage.py`、`report_sections.py`、`render_report.py` | 用分析结果生成可核对的结论。展示层不从算子名重新推断 FSDP 归属 |
-| 组合以上步骤 | `pipeline.py` 和各命令行入口 | 先校验完整性，再输出 JSON。输入不足时缩小结论范围 |
-
-接入新设备时，在读取层区分框架范围和设备事件，记录事件如何关联。只有主机标记时，结论限制在主机侧。具备可复核的设备时间线和关联证据后，才提供设备占比和逐模块分析。保留已有命令、JSON 字段语义和旧报告的可读性。
-
-## 回归检查
-
-```bash
-python3 -B scripts/check.py
-```
-
-[GitHub Actions](.github/workflows/check.yml) 在 Python 3.9、3.12 和 3.14 的 CPU 环境执行相同命令。Python 3.9 跳过需要 tomllib 的 TOML 用例。每个 Skill 的测试使用独立解释器。测试合成配置、日志和采集，不拉起分布式训练。回归测试同时覆盖材料缺失、工作量不一致、输入无法配对和专项条件不成立的情况。
-
-[训前检查验收](skills/training-preflight/references/evaluation.md) · [对照实验验收](skills/training-run-compare/references/evaluation.md) · [性能采集验收](skills/fsdp2-profile-analysis/references/evaluation.md) · [统计方法](skills/fsdp2-profile-analysis/references/methodology.md)
+详见[工具目录](skills/README.md)和[测试工作流](.github/workflows/check.yml)。

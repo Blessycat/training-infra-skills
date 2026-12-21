@@ -1,2 +1,0 @@
-{"sample":"pack-a","input_ids":[3,7,9,4,2,0],"labels":[7,9,-100,2,-100,-100],"cu_seqlens":[0,3,5],"position_ids":[0,1,2,0,1,0]}
-{"sample":"pack-b","input_ids":[3,7,9,4,2,0],"labels":[7,9,4,2,-100,77],"cu_seqlens":[0,3,5],"position_ids":[0,1,2,3,4,0]}
