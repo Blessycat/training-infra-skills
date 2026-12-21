@@ -18,7 +18,7 @@ from pathlib import Path
 
 if str(Path(__file__).resolve().parent) not in sys.path:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
-import report_sections as sections
+from fsdp_profile import report_sections as sections
 
 MISSING = "未记录"
 STATUSES = {
@@ -48,9 +48,16 @@ def numeric(value):
     return value if math.isfinite(value) else None
 
 
-def number(value, digits=3, suffix=""):
+def number(value, digits=None, suffix=""):
     value = numeric(value)
-    return MISSING if value is None else f"{value:,.{digits}f}{suffix}"
+    if value is None:
+        return MISSING
+    if digits is None:
+        # Durations use seconds here. Do not render an 8.5 ms median as 9 ms.
+        digits = 3
+        if 0 < abs(value) < 1:
+            digits = max(3, len(f"{value:.9f}".rstrip("0").split(".")[1]))
+    return f"{value:,.{digits}f}{suffix}"
 
 
 def mapping(value):
@@ -272,6 +279,10 @@ def render(data):
     parts = [f'<section id="{root}" aria-label="FSDP2 性能采集结果分析">']
     css = Path(__file__).with_name("report.css").read_text(encoding="utf-8")
     parts.append("<style>" + css.replace("#ROOT", "#" + root) + "</style>")
+    if data.get("example") is True:
+        parts.append(
+            '<div class="card"><strong>合成示例 · 先看 layers.1</strong><p>这次 AllGather 持续了 13 ms。把它放回时间线上，8 ms 有计算在跑，2 ms 还有别的通信，只有 3 ms 单独露在外面。下方可展开看这次预取和随后拷出的时间。</p></div>'
+        )
     if data.get("source_kind") == "step_summary":
         return "\n".join(parts + [sections.summary(data, table), "</section>"])
     if data.get("source_kind") == "chrome_trace":
@@ -355,6 +366,7 @@ def render(data):
     parts.append(
         f'<div class="text-small">计算与通信重叠 {number(metrics.get("overlap_seconds"))} s（已计入计算部分）</div>'
     )
+    parts.append(sections.stages(data, table))
     parts.append(sections.backend(data, table))
     parts.append(sections.checks(data, table))
     if data.get("source_kind") == "chrome_trace":
@@ -470,6 +482,15 @@ def render(data):
     return "\n".join(parts)
 
 
+def document(data):
+    return (
+        '<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">'
+        '<meta name="viewport" content="width=device-width,initial-scale=1">'
+        '<meta name="color-scheme" content="light dark">'
+        "<title>FSDP2 性能分析</title></head><body>" + render(data) + "</body></html>"
+    )
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("report", type=Path, help="Analyzer JSON report path")
@@ -477,14 +498,7 @@ def main():
     args = parser.parse_args()
     try:
         data = json.loads(args.report.read_text(encoding="utf-8"))
-        result = render(data)
-        if args.standalone:
-            result = (
-                '<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">'
-                '<meta name="viewport" content="width=device-width,initial-scale=1">'
-                '<meta name="color-scheme" content="light dark">'
-                "<title>FSDP2 性能分析</title></head><body>" + result + "</body></html>"
-            )
+        result = document(data) if args.standalone else render(data)
         print(result)
     except (
         OSError,

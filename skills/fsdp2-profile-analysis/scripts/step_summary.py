@@ -9,8 +9,9 @@ import sys
 from pathlib import Path
 from statistics import median
 
-from analyze_profile import exports, rank_of, summaries
-from diagnostics import KEYS, timing_row
+from fsdp_profile.ascend import exports, rank_of, summaries
+from fsdp_profile.timeline import KEYS
+from fsdp_profile.timing import timing_row
 
 FIELDS = ("duration_s", *KEYS, "bubble_s")
 

@@ -4,12 +4,29 @@
 
 分析单元是调用 `fully_shard` 形成的参数组所对应的模块名（FQN）。一个组可能覆盖多个 Transformer 层，嵌套包装、专家和共享参数也会打破“一层一次通信”的假设。报告按模块、操作、阶段和原始通信组汇总。`[pg=数值]` 表示标记携带的分片大小，不能把它当作唯一组 ID。
 
-### 自动关联路径
+### 如何从设备追到发起线程
 
-1. 从 `STRING_IDS` 解出未截断的 `COMMUNICATION_OP.opName`。识别常规 AG / RS，拒绝把 AllGatherV、CopyOut、调度 kernel 当成普通 AG。
-2. 只接受正整数 `connectionId` 在本次导出的 `COMMUNICATION_OP` 和 `CANN_API` 中各出现一次，并且 API 发起不晚于设备事件开始。跨窗重复 ID 也放弃。`PYTORCH_API.connectionId` 是另一种索引，不能直接连接。
-3. 在相同 `globalTid` 上找完整包含该 API 的唯一相容标记。AG 用 `FSDP::all_gather (FQN)`，RS 用 `FSDP::post_backward_reduce (FQN)`。外层同名模块的 `pre_forward`、`pre_backward` 或 `forward_prefetch for`、`backward_prefetch for` 帮助判断方向。嵌套、无 FQN、异步队列跨线程或版本差异可造成无法关联。不要按最近时间补齐。
-4. 只有明确的预取标记才能计为观察到显式标记。缺少标记时可能仍发生隐式预取。Host 调用、拷出耗时和设备等待不能混用。
+1. 用 `STRING_IDS` 还原 `COMMUNICATION_OP` 的组名和完整算子名。普通 AllGather / ReduceScatter 分别记为 AG / RS。AllGatherV、调度 kernel 和拷贝任务分开处理。设备通信的 `connectionId` 必须为正整数，且在本次导出中唯一。
+2. 异步任务队列可能使 CANN 调用跑到另一个线程。先用 `PYTORCH_API.connectionId = CONNECTION_IDS.id` 找到框架索引，再把 `CONNECTION_IDS.connectionId` 接到设备通信。框架索引允许为 0，不能直接当设备连接 ID。同一索引可以指向调度等多条边，但只能唯一关联一个通信和一条同类型的 HCCL 提交记录。
+3. 另一条路径是经同一连接 ID 找到唯一的 `CANN_API` 调用。两条路径都要检查提交不晚于设备开始，在下发记录自己的 `globalTid` 上找唯一完整包含它的 FSDP 范围。AG 对应 `FSDP::all_gather`，RS 对应 `FSDP::post_backward_reduce`。两路证据冲突时留空，不按最近时间猜层。
+4. 缺少 FQN 时仍记录 `scope_confirmed`，事件计入 `unnamed_scope_events`，独占时间归入其他或未关联。`linked_events` 只统计能定位模块的事件。其余设备 AG/RS 可能来自其他并行组，不能用二者相除估算 FSDP 识别准确率。
+
+### 怎么看预取
+
+`forward_prefetch for` 或 `backward_prefetch for` 必须包住同模块的 AG 范围，才能把实例标为预取。无预取记录时，`pre_forward`、`pre_backward` 有时仍能确认方向。默认反向预取和用户配置的反向预取都可能留下相同标记，配置需另查。同一模块多次进入预取范围，未必多发一次通信。
+
+- `prefetch_summary.groups` 按方向统计。`marker_count` 是完整标记数，`ag_count` 是有对应预取标记的完整已命名设备 AG 数，二者独立计数。只截取一段时，触发标记和设备执行可能分居边界两侧。
+- 每次 AG 的 `in_window_ns` 分为有计算的 `compute_overlap_ns`、与其他通信共处且无计算的 `shared_exposed_ns`、独占的 `exclusive_ns` 和其余的 `unclassified_ns`。`shared_with` 列出同时存在的其他实例组合。同方向的各次 AG 互相重叠时，累计时长可能大于 `union_ns`。不能把共享部分再加到组级结果上。
+- 同一 Step、线程、FQN 和分片大小内，只配对顺序明确的 AG 和下一个 `all_gather_copy_out`。`host_lead_ns` 从有证据的 Host 下发记录起点算到拷出标记起点。一个范围发出多次 AG、重入或配对不清时不计算。
+- 在拷出范围内，继续追踪 `aclnnInplaceCopy` 调用，经连接索引和 `TASK` 到同设备的 `COMPUTE_TASK_INFO`。`copy_gap_ns` 为首次可确认的设备拷出开始减 AG 结束。调用缺失、任务归属不清、时序矛盾或超出选区时省略。设备间隔短说明两件事挨得近，可能包含等待的拷出过程无法给出独立需求点。间隔很长时也要检查队列和其他依赖。
+- 先看有效配对数，再看中位数和最短间隔。对照独占时间重的模块和其他层，不把最短间隔当成必然阻塞。前反向分别比较。
+
+### 同一模块出现多次时
+
+- `phase` 来自 FSDP 调用方向。`host_micro`、`host_phase` 按提交点所在的前反向窗口确定。反向期间的 `pre_forward` 可能是在重算。二者可以不同，设备通信的耗时仍按时间交集分配。
+- `repeated_calls` 的每项是一组指向 `events` 的零起始下标。仅在同一微步、Host 阶段、模块、原始通信组、FSDP 方向和通信类型内，给多个完整且范围不重叠的调用按 Host 提交时间编号。`call_index` 从 1 开始。编号只表示本选区内看见的顺序，同名模块不能保证用的是同一批参数。
+- 比较同一组内的 `trigger`、`parents` 和拷出间隔。若前一次带预取标记，后一次出现在 `pre_backward`，先查两次之间是否重新分片或多次使用参数。`parents` 只保留能确认的部分外围调用，不是完整堆栈。
+- 带预取标记的完整 AG 同时提供 `timeline`，按实际发生顺序记录类别和持续纳秒。`exclusive_tail_ns` 是直到 AG 完成前连续的最后一段独占时间，结尾有其他通信或计算时为零。该值已包含在 `exclusive_ns` 中。
 
 ### 两种独立映射
 

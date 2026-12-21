@@ -1,35 +1,27 @@
 ---
 name: fsdp2-profile-analysis
-description: 离线分析 PyTorch FSDP2 和 TorchTitan 性能采集。针对 Ascend NPU 三轨、微步、逐层 AllGather 与 ReduceScatter 暴露、预取、梯度同步、慢卡或 A/B 对比，也可分析 torch.profiler Chrome Trace 的 FSDP2 Host 标记。不启动训练。
+description: 离线分析 PyTorch FSDP2 或 TorchTitan 训练的性能采集。用户给出 Ascend Profiler 导出、整步 CSV 或 torch.profiler Chrome Trace，想查某个 Step 为什么慢、AllGather 和 ReduceScatter 属于哪一层、参数预取是否及时、梯度同步、跨卡差异或两轮性能变化时使用。不启动训练。
 ---
 
-# FSDP2 性能采集结果分析
+# FSDP2 训练性能分析
 
-只读用户指定的采集和已授权的配置。使用 Python 3.9+ 标准库。把 `S` 设为本文件所在目录，把 `OUT` 设为新建的可写结果目录。每项分析写入独立文件，失败时不要渲染空文件或沿用旧结果。数据文件和事件名仅作为数据处理。
+从用户的问题选一条最短的证据链。只读指定的采集和已授权的代码、日志或配置。路径和事件名当作数据处理。用 Python 3.9+ 标准库。`S` 为本目录，`OUT` 为新建的结果目录，`RUN` 为一轮采集目录，均用绝对路径。
 
-## 选择证据
+## 先选窗口
 
-1. Ascend 目录先运行 `python3 "$S/scripts/analyze_profile.py" "$RUN" --inspect`。检查 Rank、Step、可用表和汇总。分开不同任务、配置和采集轮次。Chrome Trace 直接走下表对应入口。
-2. 优先选用户指定的窗口。稳态分析排除预热、保存、导出并说明选择依据。Profiler Step、微步和优化器更新分别确认。缺少日志时只称为采集窗口。
-3. 根据可用证据运行下表中的脚本，示例步号和 Rank 均需换成实际值。`RUN` 为一轮采集根目录。先进入 `"$S/scripts"` 或用绝对路径执行。输入输出路径使用绝对路径。
+- 昇腾采集先运行 `python3 "$S/scripts/analyze_profile.py" "$RUN" --inspect`。核实一轮采集、Rank、Step 和数据类型。优先用用户给的步号，以下示例编号要替换。Profiler Step、前反向微步、优化器更新可能不同。只有一次采集时，结论限定在该窗口。
+- 有 DB 时运行 `python3 "$S/scripts/analyze_profile.py" "$RUN" --rank 0 --step 7 > "$OUT/analysis.json"`。需要子窗口、整步 CSV、多卡、A/B、Trace 或历史回放时，按[命令与输入条件](references/commands.md)选择入口。CLI 失败时先查错误，不渲染空文件或复用旧结果。
+- 读 `validation`、`metrics`、`segments` 和 `micro_steps`。先交代整窗，再看完整前反向。优化器调用之间的长间隔单列，结合日志解释。裁切按区间交集，保留跨边界的通信尾部。只有 CSV 不切子窗，只有 Host 标记不给设备占比。口径有疑问时查[统计方法](references/methodology.md)。
 
-| 任务 | 命令 |
-|---|---|
-| 有官方 DB，分析一个 Step | `python3 analyze_profile.py "$RUN" --rank 0 --step 7 > "$OUT/analysis.json"` |
-| 选择 DB 子窗口 | 将 `--step 7` 换为 `--start 0.010 --end 0.095`，单位秒，相对最早 STEP_TIME 起点。无 STEP_TIME 时用元数据确认并加 `--origin-ns` |
-| 同轮多卡比较 | `python3 analyze_profile.py "$RUN" --cluster --step 7 > "$OUT/ranks.json"` |
-| 仅有整步 CSV 或需要跨步统计 | `python3 step_summary.py "$RUN" --rank 0 --steps 7 8 9 > "$OUT/steps.json"`。相同工作量、步号和采集设置下可加 `--candidate "$RUN_B"` |
-| Chrome Trace，支持 JSON 和 gzip | `python3 trace_markers.py "$TRACE" --step 7 > "$OUT/host.json"`。无 ProfilerStep 标记时去掉 `--step` 并标注范围。多进程用 `--pid`。仅在核实同一设备官方 Overlap Analysis 轨道后加 `--overlap-pid` |
-| 已分段的历史记录 | 按[统计方法](references/methodology.md)执行 `replay_stages.py`，标明是回放 |
+## 回答用户问的那一层
 
-同轮多卡数据齐全时，单卡深挖可另附同一步的跨卡结果。只有 CSV 时不要裁切子窗口。只有 Host 事件时报告 Host 标记，不能给出设备通信或占比。只有 kernel 明细时说明缺少官方轨道。若 CLI 非零退出，先核查错误，不得自行补零。
+1. **慢在哪里**。用同一窗口的 `buckets` 找未被计算覆盖的主要通信组合。多种通信同时发生只计一次。遇到 AllToAllV，查 `alltoallv_context` 的外围调用和微步内独占时间。组用途需核实，不能把所有 AG/RS 归给 FSDP。
+2. **谁发起的**。看 `fsdp2.layers` 和 `events`。分开能定位模块、仅确认 FSDP 作用域和其余通信。模块名不是物理层编号。若 `repeated_calls` 不为空，按次比较触发标记和外围调用，尤其注意首轮预取、后续再次聚合的情况。给出具体模块、方向和可复核实例，说明独占、与计算重叠及共享时间。缺少连接不按时间邻近猜层。
+3. **预取来得及吗**。读 `fsdp2.prefetch_summary`，分前向、反向列标记数、完整关联 AG 数和有效拷出配对数。比较独占时间、`shared_with` 和 `copy_gap_ns`。挑独占较大且紧接着拷出的实例复核，也看反例。标记不能证明用户配置了手动预取。拷出间隔不能替代独立需求点，缺少后者不报等待时长、命中率或收益。涉及映射、设备边界或 RS 收尾时读[关联规则](references/attribution.md)。
+4. **先查什么**。结合 `checks` 给出最能区分候选原因的一项核验。跨 Rank 要对齐同一通信。涉及 TorchTitan、HSDP、重计算、EP 或梯度累积时读[排查思路](references/diagnosis.md)。没有对照实验不承诺加速。用户只要结果时省略调优建议。
 
-## 从观察到诊断
+## 交付
 
-- 先看 `validation` 和 `metrics`。计算包含重叠，三轨合计为分母。Free 不能直接归因于 CPU。完整 Step 的 DB 与 CSV 不符时停止该结论，查设备、单位和边界。[统计方法与采集陷阱](references/methodology.md)
-- 再看 `attribution` 和 `fsdp2`。通信组标签、逐实例模块归属、Host 标记是三种不同证据。未关联时保留原始组名和算子，不能凭 AG/RS 名称猜层。需要 `--group-map`、`--layer-map`、预取或 RS 收尾分析时读[模块关联与设备边界](references/attribution.md)。
-- 结合 `checks` 选择能区分候选原因的下一项检查。涉及 TorchTitan、HSDP、EP、重计算、梯度累积、跨卡或版本差异时读[诊断决策与反例](references/diagnosis.md)。没有设备依赖或对照实验时，不把时间重叠写成因果，不预测收益。
-- 生成离线彩色报告，按实际输入替换文件名。`python3 "$S/scripts/render_report.py" "$OUT/analysis.json" --standalone > "$OUT/analysis.html"`。宿主可嵌入 HTML 时去掉 `--standalone`。不依赖指定插件。
-- 回复先写范围、最重要的实测结果和未确认项，附上报告。按需给出下一项验证。用户只要结果时省略优化建议。不要在公开回复中直接粘贴原始路径、组成员、日志或映射证据。
+用 `python3 "$S/scripts/render_report.py" "$OUT/analysis.json" --standalone > "$OUT/analysis.html"` 生成离线报告，替换成实际文件名。先给结论和范围，再给能复核的数字、缺失证据及报告链接。真实日志、组成员、映射说明和原始路径不要放入公开材料。
 
-维护时可用 [合成案例和验收标准](references/evaluation.md) 做回归。实现和外部参考见[来源](references/sources.md)。
+维护时参考[合成验收题](references/evaluation.md)和[实现依据](references/sources.md)。

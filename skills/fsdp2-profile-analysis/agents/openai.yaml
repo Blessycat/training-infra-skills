@@ -1,4 +1,4 @@
 interface:
-  display_name: "FSDP2 性能采集结果分析"
-  short_description: "分析 FSDP2 微步、逐层通信暴露与跨卡差异，核对预取和同步证据"
-  default_prompt: "使用 $fsdp2-profile-analysis 分析我提供的采集文件，区分实测结果、可验证的模块归属和待核实的瓶颈。"
+  display_name: "FSDP2 训练性能分析"
+  short_description: "从采集记录定位到具体模块，检查通信重叠、预取时机和跨卡差异"
+  default_prompt: "用 $fsdp2-profile-analysis 看这次采集，找出最值得查的通信，确认它属于哪一层以及预取是否及时。"

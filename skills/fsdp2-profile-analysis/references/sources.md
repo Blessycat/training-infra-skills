@@ -4,10 +4,12 @@
 
 - [PyTorch fully_shard API](https://docs.pytorch.org/docs/main/distributed.fsdp.fully_shard.html) 说明参数分组、reshard、梯度同步与预取。实际分析先确认所用 PyTorch 版本。
 - [FSDPParamGroup 标记实现](https://github.com/pytorch/pytorch/blob/main/torch/distributed/fsdp/_fully_shard/_fsdp_param_group.py) 用于核对 `_with_fqn`、`all_gather`、`post_backward_reduce` 和预取作用域。内部标记不是稳定协议。
+- [FSDPState](https://github.com/pytorch/pytorch/blob/main/torch/distributed/fsdp/_fully_shard/_fsdp_state.py) 和上面的参数组实现分别展示手动和默认反向预取如何进入同一种标记。要区分策略，仍需核对运行时配置。
 - [TorchTitan 的 FSDP 说明](https://github.com/pytorch/torchtitan/blob/main/torchtitan/distributed/FSDP.md)、[并行拓扑](https://github.com/pytorch/torchtitan/blob/main/torchtitan/distributed/parallelism_context.py)、[可观测性](https://github.com/pytorch/torchtitan/blob/main/torchtitan/observability/README.md) 用于核查 HSDP、分片网格和采集格式。不同训练分支的开关以该次运行实现为准。
 
 ## Ascend 数据
 
+- [Torch NPU 框架记录解析](https://github.com/Ascend/pytorch/blob/master/torch_npu/profiler/analysis/prof_view/prof_db_parse/_fwk_api_db_parser.py) 用于核对使用任务队列时的框架索引和 CANN 连接关系。拷出配对和冲突处理是本仓库针对可见字段的保守规则。
 - [Torch NPU 汇总实现](https://github.com/Ascend/pytorch/blob/master/torch_npu/profiler/analysis/prof_view/_trace_step_time_parser.py) 提供按事件起点归步、重叠、Stage、Bubble 和 Preparing 的一种导出口径。
 - [Ascend PyTorch Profiler 指南](https://github.com/Ascend/pytorch/blob/master/docs/en/developer_notes/ascend_pytorch_profiler_user_guide.md) 与 [msprof 数据库字段](https://github.com/mindstudio-docs/master/blob/master/msprof/docs/zh/user_guide/profile_data_file_references_db.md) 用于区分框架索引、CANN 连接 ID 和设备通信事件。
 

@@ -8,7 +8,13 @@
 }
 #ROOT h2, #ROOT h3, #ROOT p {margin:0; line-height:1.45}
 #ROOT h2 {font-size:1.55em; letter-spacing:-.02em}
-#ROOT h3 {font-size:1.1em}
+#ROOT h3 {font-size:1.15em; margin-top:.65em}
+#ROOT .reading {background:var(--surface); border-inline-start:4px solid var(--viz-series-1); padding:12px 16px}
+#ROOT .reading p + p {margin-top:.5em}
+#ROOT details .table-responsive {max-height:62vh}
+#ROOT details th {position:sticky; top:0}
+#ROOT tbody tr:hover {background:var(--surface)}
+#ROOT summary:focus-visible {outline:2px solid var(--viz-series-1); outline-offset:2px}
 #ROOT .text-small {font-size:.9em; color:var(--secondary)}
 #ROOT .viz-grid {display:grid; grid-template-columns:repeat(auto-fit,minmax(min(220px,100%),1fr)); gap:12px}
 #ROOT .card {background:var(--surface); border:1px solid var(--line); border-radius:14px; padding:16px}

@@ -11,9 +11,9 @@ from collections import defaultdict
 from decimal import InvalidOperation
 from pathlib import Path
 
-import fsdp
-from analyze_profile import ns, official_partition
-from trace_stream import Reader
+from fsdp_profile import fsdp
+from fsdp_profile.timeline import ns, official_partition
+from fsdp_profile.trace_stream import Reader
 
 TRACKS = {
     "Computing": "COMPUTE",

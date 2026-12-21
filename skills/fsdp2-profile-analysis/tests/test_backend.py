@@ -11,11 +11,11 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "examples"))
 import analyze_profile as analysis
-import diagnostics
-import fsdp
 import make_demo
 import render_report
 import step_summary
+from fsdp_profile import exposure, fsdp
+from fsdp_profile import timing as diagnostics
 
 MS = make_demo.MS
 
@@ -103,7 +103,7 @@ class Backend(Fixture):
 
     def test_no_cross_join_pytorch_connection_id(self):
         self.update(
-            "DROP TABLE CANN_API; ALTER TABLE PYTORCH_API ADD COLUMN connectionId INTEGER DEFAULT 71"
+            "DROP TABLE CANN_API; DROP TABLE CONNECTION_IDS; UPDATE PYTORCH_API SET connectionId=71"
         )
         r = self.analyze()
         self.assertEqual(r["fsdp2"]["linked_events"], 0)
@@ -196,7 +196,7 @@ class Invariants(unittest.TestCase):
             intervals = [pair() for _ in range(5)]
             ops = [fsdp.Op(*pair(), "shared", "all_gather") for _ in range(6)]
             lo, hi = pair()
-            parts = fsdp.split_exposure(ops, intervals, lo, hi)
+            parts, _ = exposure.split_exposure(ops, intervals, lo, hi)
             for t in range(32):
                 hits = [i for i, x in enumerate(ops) if x.start <= t < x.end]
                 expected = []

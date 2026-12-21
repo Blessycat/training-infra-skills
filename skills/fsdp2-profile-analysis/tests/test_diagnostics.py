@@ -8,10 +8,11 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 import analyze_profile as analysis
-import diagnostics as d
 import render_report as renderer
 import replay_stages
 import test_analysis as fixtures
+from fsdp_profile import windows as d
+from fsdp_profile.timing import compare_ranks
 
 
 class DiagnosticTests(unittest.TestCase):
@@ -126,12 +127,12 @@ def timing(i, free=1):
 
 class RankTests(unittest.TestCase):
     def test_outlier_and_mix(self):
-        r = d.compare_ranks([timing(i) for i in range(4)] + [timing(8, 3)], 30)
+        r = compare_ranks([timing(i) for i in range(4)] + [timing(8, 3)], 30)
         self.assertEqual(r["rows"][-1]["status"], "slow_candidate")
         self.assertEqual(r["rows"][-1]["largest_excess"], "free")
         self.assertEqual(r["component_range_s"]["free"], 2)
         self.assertIn("偏慢候选 Rank 8", renderer.render({"rank_comparison": r}))
-        r = d.compare_ranks([timing(0), dict(timing(1), compute=2, free=0)], 30)
+        r = compare_ranks([timing(0), dict(timing(1), compute=2, free=0)], 30)
         self.assertTrue(all(x["status"] == "within_range" for x in r["rows"]))
 
     def test_invalid_rank_sets(self):
@@ -143,9 +144,9 @@ class RankTests(unittest.TestCase):
             dict(timing(1), duration_s=4),
         ):
             with self.subTest(row=other), self.assertRaises(ValueError):
-                d.compare_ranks([timing(0), other], 30)
+                compare_ranks([timing(0), other], 30)
         with self.assertRaises(ValueError):
-            d.compare_ranks([timing(0)], 30)
+            compare_ranks([timing(0)], 30)
 
     def test_scan_native_csv(self):
         with tempfile.TemporaryDirectory() as root:

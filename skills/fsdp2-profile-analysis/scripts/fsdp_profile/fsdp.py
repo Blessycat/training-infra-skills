@@ -2,18 +2,22 @@
 
 import re
 from bisect import bisect_right
-from collections import Counter, defaultdict
+from collections import defaultdict
 from dataclasses import dataclass
 
-from diagnostics import NS, union
+from . import exposure, prefetch
+from .timeline import NS, Track
+from .timeline import merge as union
 
 # _with_fqn may append a mesh size. This is not a process group identifier.
 _MARKER = re.compile(
     r"FSDP::(pre_forward|post_forward|pre_backward|post_backward_reshard|"
-    r"post_backward_reduce|post_backward_rs_wait|all_gather|all_gather_copy_out)"
+    r"post_backward_reduce|post_backward_rs_wait|post_backward_accumulate|"
+    r"root_pre_forward|root_post_backward_callback|inputs_to_device|cast_forward_inputs|"
+    r"all_gather|all_gather_copy_out)"
     r"(?: \((.+)\))?(?: \[pg=(\d+)\])?"
 )
-_PREFETCH = re.compile(r"FSDP::(forward|backward)_prefetch for (.+)")
+_PREFETCH = re.compile(r"FSDP::(forward|backward)_prefetch for (.*)")
 
 
 @dataclass(frozen=True)
@@ -86,119 +90,94 @@ class Op:
         return self.group, self.name, self.start, self.end
 
 
-def columns(db, table):
-    return {r[1] for r in db.execute(f'PRAGMA table_info("{table}")')}
-
-
-def operations(db, names, start, end, device):
-    fields = columns(db, "COMMUNICATION_OP")
-    if not fields:
-        return []
-    conn = "connectionId" if "connectionId" in fields else "NULL"
-    dev = "deviceId" if "deviceId" in fields else "NULL"
-    result = []
-    sql = f"SELECT startNs,endNs,groupName,opName,{conn},{dev} FROM COMMUNICATION_OP"
-    for a, b, g, n, c, d in db.execute(sql):
-        a, b = int(a), int(b)
-        if b < a:
-            raise ValueError("Negative COMMUNICATION_OP duration")
-        if b <= start or a >= end or b == a:
-            continue
-        if d is not None and str(d) != str(device):
-            raise ValueError("COMMUNICATION_OP and OVERLAP_ANALYSIS device IDs differ")
-        result.append(Op(a, b, names.get(g, str(g)), names.get(n, str(n)), c))
-    return sorted(result, key=lambda op: (op.start, op.end, op.group, op.name))
-
-
-def automatic_links(db, ops, markers):
-    """Use a unique CANN host-device edge inside a compatible same-thread marker.
-
-    PYTORCH_API.connectionId is a different key into CONNECTION_IDS. Never join
-    it directly to COMMUNICATION_OP. No nearest-timestamp fallback.
-    """
-    if not markers or not {"connectionId", "globalTid"} <= columns(db, "CANN_API"):
-        return {}
-    relevant = {
-        op.connection for op in ops if op.kind and type(op.connection) is int and op.connection > 0
-    }
-    if not relevant:
-        return {}
-    # A reused ID outside the requested window is ambiguous too.
-    counts = Counter(
-        c for (c,) in db.execute("SELECT connectionId FROM COMMUNICATION_OP") if c in relevant
-    )
-    api = defaultdict(list)
-    for a, b, t, c in db.execute("SELECT startNs,endNs,globalTid,connectionId FROM CANN_API"):
-        if c in relevant:
-            api[c].append((int(a), int(b), t))
+def match_launches(ops, markers, launches, copy_times, steps, start, end):
+    """Use evidence from both runtime paths, rejecting conflicts."""
     by_thread = defaultdict(list)
     for m in markers:
-        if (
-            type(m.thread) is int
-            and m.thread > 0
-            and m.kind
-            in (
-                "all_gather",
-                "post_backward_reduce",
-                "forward_prefetch",
-                "backward_prefetch",
-                "pre_forward",
-                "pre_backward",
-            )
-        ):
+        if m.thread is not None and m.end > m.start:
             by_thread[m.thread].append(m)
-    by_conn = {}
-    for c, rows in api.items():
-        if counts[c] == 1 and len(rows) == 1:
-            a, b, t = rows[0]
-            if type(t) is int and t > 0 and a < b:
-                by_conn[c] = (a, b, t)
     requests = defaultdict(list)
-    for idx, op in enumerate(ops):
-        if op.connection in by_conn and op.kind:
-            a, b, t = by_conn[op.connection]
-            if a <= op.start:
-                requests[t].append((a, b, idx))
-    links = {}
-    for thread, launches in requests.items():
+    for i, calls in launches.items():
+        if ops[i].kind:
+            for call in calls:
+                requests[call.thread].append((call.start, i, call))
+    candidates = defaultdict(list)
+    ambiguous = set()
+    by_scope = defaultdict(set)
+    copies = prefetch.pair_copies(markers, steps)
+    for thread, calls in requests.items():
         seq = sorted(by_thread[thread], key=lambda m: m.start)
         active, j = [], 0
-        for a, b, i in sorted(launches):
+        for a, i, call in sorted(calls, key=lambda v: v[0]):
             while j < len(seq) and seq[j].start <= a:
                 active.append(seq[j])
                 j += 1
             active = [m for m in active if m.end > a]
-            containing = [m for m in active if m.end >= b]
             expected = "all_gather" if ops[i].kind == "AG" else "post_backward_reduce"
-            scopes = [m for m in containing if m.kind == expected]
-            if len(scopes) != 1 or not scopes[0].module:
+            scopes = [m for m in active if m.kind == expected and m.end >= call.end]
+            if len(scopes) > 1:
+                ambiguous.add(i)
+            if len(scopes) != 1:
                 continue
             m = scopes[0]
-            phase = "backward" if expected == "post_backward_reduce" else None
-            prefetch = None
+            by_scope[m].add(i)
+            phase = "backward" if ops[i].kind == "RS" else None
+            direction = None
+            trigger = "post_backward_reduce" if ops[i].kind == "RS" else "all_gather"
             if ops[i].kind == "AG":
-                # The outer pre_* can refer to a different module than the prefetched one.
                 outer = [
                     p
-                    for p in containing
-                    if p.module == m.module
-                    and p.start <= m.start
-                    and p.end >= m.end
-                    and p.kind != expected
+                    for p in active
+                    if p.module == m.module and p.start <= m.start and p.end >= m.end
                 ]
-                dirs = {p.kind.split("_")[0] for p in outer if p.kind.endswith("_prefetch")}
+                dirs = [p.kind.split("_")[0] for p in outer if p.kind.endswith("_prefetch")]
                 pre = {p.kind[4:] for p in outer if p.kind in ("pre_forward", "pre_backward")}
                 if len(dirs) == 1:
-                    phase = prefetch = next(iter(dirs))
+                    phase = direction = dirs[0]
+                    trigger = direction + "_prefetch"
                 elif not dirs and len(pre) == 1:
                     phase = next(iter(pre))
-            links[i] = dict(
-                module=m.module,
+                    trigger = "pre_" + phase
+            row = dict(
+                module=m.module or None,
                 phase=phase,
-                prefetch=prefetch,
-                source="cann_connection_and_marker",
+                prefetch=direction,
+                source=call.source,
                 connection_id=ops[i].connection,
+                host_index=call.host_index,
+                host_start_ns=call.start,
+                host_end_ns=call.end,
+                scope_start_ns=m.start,
+                scope_end_ns=m.end,
+                scope_confirmed=True,
+                trigger=trigger,
+                parents=list(call.parents),
             )
+            if m in copies and start <= call.start and copies[m].end <= end and ops[i].end <= end:
+                copy = copies[m]
+                row["host_lead_ns"] = copy.start - call.start
+                row["copy_scope_start_ns"] = copy.start
+                task = copy_times.get(copy)
+                if task is not None and ops[i].end <= task < end:
+                    row["copy_task_start_ns"] = task
+                    row["copy_gap_ns"] = task - ops[i].end
+            candidates[i].append((m, row))
+    links = {}
+    for i, choices in candidates.items():
+        keys = {(m, r["phase"], r["prefetch"]) for m, r in choices}
+        if i not in ambiguous and len(keys) == 1:
+            m, row = choices[0]
+            if len(by_scope[m]) > 1:
+                # A scope can issue multiple AGs. Its module remains known,
+                # but a single copy-out cannot be attached to any one AG.
+                for field in (
+                    "host_lead_ns",
+                    "copy_scope_start_ns",
+                    "copy_task_start_ns",
+                    "copy_gap_ns",
+                ):
+                    row.pop(field, None)
+            links[i] = row
     return links
 
 
@@ -244,15 +223,16 @@ def verified_links(ops, links, mapping, rank, origin):
             raise ValueError("Invalid layer-map operation or phase")
         old = links.get(i, {})
         if old and (
-            old["module"] != item["module"] or (phase and old["phase"] and phase != old["phase"])
+            (old.get("module") and old["module"] != item["module"])
+            or (phase and old["phase"] and phase != old["phase"])
         ):
-            raise ValueError("Conflicting layer-map and CANN evidence")
+            raise ValueError("Conflicting layer-map and dispatch evidence")
         row = dict(
             old,
             module=item["module"],
             phase=phase or old.get("phase"),
             evidence=item["evidence"],
-            source="verified_map" if not old else "cann_and_map",
+            source="verified_map" if not old else "dispatch_and_map",
         )
         for field, kind in (("need_ns", "AG"), ("backward_compute_end_ns", "RS")):
             if field in item:
@@ -260,32 +240,6 @@ def verified_links(ops, links, mapping, rank, origin):
                     raise ValueError("Invalid layer-map device boundary")
                 row[field] = item[field]
         links[i] = row
-
-
-def split_exposure(ops, uncovered, start, end):
-    """One bucket per device instance, with shared and unmatched segments separate."""
-    edges = []
-    for a, b in union(uncovered):
-        if a < end and b > start:
-            edges.extend(((max(a, start), 1, -1), (min(b, end), -1, -1)))
-    for i, op in enumerate(ops):
-        if op.start < end and op.end > start:
-            edges.extend(((max(op.start, start), 1, i), (min(op.end, end), -1, i)))
-    active = set()
-    segments = defaultdict(list)
-    inside, prev = False, start
-    for t, delta, i in sorted(edges):
-        if inside and t > prev:
-            key = next(iter(active)) if len(active) == 1 else ("shared" if active else "unmatched")
-            segments[key].append((prev, t))
-        if i == -1:
-            inside = delta == 1
-        elif delta == 1:
-            active.add(i)
-        else:
-            active.discard(i)
-        prev = t
-    return segments
 
 
 def micro_exposure(segments, cycles, links, ops):
@@ -310,10 +264,69 @@ def micro_exposure(segments, cycles, links, ops):
     return rows
 
 
-def analyze(db, markers, ops, tracks, start, end, origin, rank, mapping, cycles=()):
-    links = automatic_links(db, ops, markers)
+def order_calls(events, cycles):
+    """Label repeated submissions by micro-step, FSDP direction and host phase.
+
+    Use the host submission for order only. Device time is still clipped by
+    interval intersection. A repeated FQN does not establish parameter identity.
+    """
+    starts = [r[1] for r in cycles]
+    by_key = defaultdict(list)
+    for j, r in enumerate(events):
+        if not r.get("scope_confirmed"):
+            continue
+        t = r["host_start_ns"]
+        i = bisect_right(starts, t) - 1
+        if i < 0 or r["host_end_ns"] > cycles[i][3]:
+            continue
+        _, _, b, _ = cycles[i]
+        if t < b < r["host_end_ns"]:
+            continue
+        r["host_micro"] = i + 1
+        r["host_phase"] = "forward" if t < b else "backward"
+        if not r["module"] or not r.get("phase") or r["clipped"]:
+            continue
+        key = (i, r["host_phase"], r["phase"], r["module"], r["group"], r["kind"])
+        by_key[key].append(j)
+    repeated = []
+    for indices in by_key.values():
+        if len(indices) < 2:
+            continue
+        indices.sort(key=lambda j: events[j]["host_start_ns"])
+        rows = [events[j] for j in indices]
+        if any(x["scope_end_ns"] > y["scope_start_ns"] for x, y in zip(rows, rows[1:])):
+            continue
+        repeated.append(indices)
+        for i, r in enumerate(rows, 1):
+            r["call_index"] = i
+            r["calls_in_series"] = len(rows)
+    return repeated
+
+
+def analyze(
+    markers,
+    ops,
+    tracks,
+    start,
+    end,
+    origin,
+    rank,
+    mapping,
+    *,
+    cycles,
+    steps,
+    launches,
+    copy_times,
+    segments,
+    partners,
+):
+    """Analyze normalized records only. Unknown links preserve their original time."""
+    links = match_launches(ops, markers, launches, copy_times, steps, start, end)
     verified_links(ops, links, mapping, rank, origin)
-    segments = split_exposure(ops, tracks.get("COMM_NOT_OVERLAP_COMP", []), start, end)
+    named = {i for i, r in links.items() if r["module"]}
+    compute = Track(tracks.get("COMPUTE", []))
+    uncovered = Track(tracks.get("COMM_NOT_OVERLAP_COMP", []))
+    shared = Track(segments.get("shared", ()))
 
     def duration(key):
         return sum(b - a for a, b in segments.get(key, ()))
@@ -328,7 +341,7 @@ def analyze(db, markers, ops, tracks, start, end, origin, rank, mapping, cycles=
     layers = defaultdict(list)
     for i, op in enumerate(ops):
         exposed = duration(i)
-        totals["linked_ns" if i in links else "other_or_unlinked_ns"] += exposed
+        totals["linked_ns" if i in named else "other_or_unlinked_ns"] += exposed
         if not op.kind:
             continue
         lo, hi = max(start, op.start), min(end, op.end)
@@ -354,7 +367,18 @@ def analyze(db, markers, ops, tracks, start, end, origin, rank, mapping, cycles=
                     max(0, b - max(a, row["backward_compute_end_ns"]))
                     for a, b in segments.get(i, ())
                 )
-            layers[row["module"], op.kind, row["phase"], op.group].append(row)
+            prefetch.measure(row, compute, uncovered, lo, hi)
+            if row.get("prefetch") and row["module"] and not row["clipped"]:
+                row["timeline"] = prefetch.timeline(row, compute, shared, segments.get(i, ()))
+                row["relative_start_ns"] = op.start - origin
+                kind, width = row["timeline"][-1]
+                row["exclusive_tail_ns"] = width if kind == "exclusive" else 0
+            if op.kind == "AG":
+                row["shared_with"] = exposure.peers(partners[i])
+                if sum(r["shared_ns"] for r in row["shared_with"]) != row["shared_exposed_ns"]:
+                    raise ValueError("Shared exposure breakdown mismatch")
+            if row["module"]:
+                layers[row["module"], op.kind, row["phase"], op.group].append(row)
         events.append(row)
     summaries = []
     for (module, kind, phase, group), rows in layers.items():
@@ -365,6 +389,9 @@ def analyze(db, markers, ops, tracks, start, end, origin, rank, mapping, cycles=
                 phase=phase,
                 group=group,
                 count=len(rows),
+                in_window_ns=sum(r["in_window_ns"] for r in rows),
+                compute_overlap_ns=sum(r["compute_overlap_ns"] for r in rows),
+                shared_exposed_ns=sum(r["shared_exposed_ns"] for r in rows),
                 exclusive_ns=sum(r["exclusive_ns"] for r in rows),
                 clipped_count=sum(r["clipped"] for r in rows),
                 prefetch_count=sum(bool(r.get("prefetch")) for r in rows),
@@ -374,7 +401,10 @@ def analyze(db, markers, ops, tracks, start, end, origin, rank, mapping, cycles=
         host_markers=host_summary(markers, start, end),
         events=events,
         layers=sorted(summaries, key=lambda r: -r["exclusive_ns"]),
-        linked_events=len(links),
+        repeated_calls=order_calls(events, cycles),
+        linked_events=len(named),
+        unnamed_scope_events=len(links) - len(named),
+        prefetch_summary=prefetch.summarize(events, markers, start, end),
         exposure=totals,
-        micro_exposure=micro_exposure(segments, cycles, links, ops),
+        micro_exposure=micro_exposure(segments, cycles, named, ops),
     )

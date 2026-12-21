@@ -14,7 +14,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "examples"))
 import make_demo
 import render_report
 import trace_markers
-from trace_stream import Reader
+from fsdp_profile.trace_stream import Reader
 
 SKILL = Path(__file__).resolve().parents[1]
 
