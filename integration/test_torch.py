@@ -17,6 +17,8 @@ sys.path.insert(0, str(SKILLS / "fsdp2-profile-analysis/scripts/fsdp_profile"))
 from trace_stream import Reader
 sys.path.insert(0, str(SKILLS / "training-numerics-debug/scripts"))
 from capture import capture
+sys.path.insert(0, str(SKILLS / 'training-resume-check/scripts'))
+from capture_step import record_step
 
 
 class TorchOutputs(unittest.TestCase):
@@ -115,3 +117,89 @@ class TorchOutputs(unittest.TestCase):
                 raise RuntimeError("interrupted")
         self.assertFalse(self.model[0]._forward_hooks)
         self.assertFalse((self.root / "interrupted.jsonl").exists())
+
+    def state(self, step):
+        return {"model": self.model.state_dict(), "optimizer": self.opt.state_dict(),
+                "scheduler": {"last_epoch": step}, "rng_state": torch.random.get_rng_state(),
+                "cursor": {"position": step * 8}, "world_size": 1, "step": step}
+
+    def test_native_checkpoint_and_next_step(self):
+        self.update(self.data)
+        files = [self.root / f"stage{i}.pt" for i in range(4)]
+        torch.save(self.state(1), files[0])
+        restored = torch.load(files[0], map_location="cpu", weights_only=True)
+        self.update(self.data)
+        torch.save(self.state(2), files[2])
+        self.model.load_state_dict(restored["model"])
+        self.opt.load_state_dict(restored["optimizer"])
+        torch.random.set_rng_state(restored["rng_state"])
+        torch.save(self.state(1), files[1])
+        self.update(self.data)
+        torch.save(self.state(2), files[3])
+        args = [*files[:2], "--after-a", files[2], "--after-b", files[3]]
+        data = self.cli("training-resume-check", *args)
+        self.assertEqual(data["status"], "recorded_state_match", data)
+        self.assertIn("optimizer", data["after"]["matches"])
+        self.opt.param_groups[0]["lr"] = 0.5
+        torch.save(self.state(2), files[3])
+        result = self.cli("training-resume-check", *args)
+        self.assertEqual(result["status"], "different")
+        self.assertEqual(result["after"]["differences"][0]["section"], "optimizer")
+        self.assertFalse(result["boundary"]["differences"])
+
+    def test_resume_probe(self):
+        import copy
+        self.update(self.data)
+        start = copy.deepcopy(self.state(1))
+        paths = [self.root / f"record{i}.json" for i in range(3)]
+        for i, path in enumerate(paths):
+            state = copy.deepcopy(start)
+            self.model.load_state_dict(state["model"])
+            self.opt.load_state_dict(state["optimizer"])
+            torch.random.set_rng_state(state["rng_state"])
+            batch = self.data if i < 2 else self.data.flip(0)
+            with record_step(path, self.model, self.opt, batch, boundary=1, resumed=i > 0, cursor=state["cursor"]):
+                self.update(batch)
+        same = self.cli("training-resume-check", *paths[:2])
+        self.assertEqual(same["update"], "match")
+        other = self.cli("training-resume-check", paths[0], paths[2])
+        self.assertIn("sample_digest", other["differences"])
+        with self.assertRaisesRegex(ValueError, "optimizer.step"):
+            with record_step(self.root / "skipped.json", self.model, self.opt, self.data, boundary=1):
+                pass
+
+    def test_native_distributed_checkpoint(self):
+        import torch.distributed.checkpoint as dcp
+
+        self.update(self.data)
+        a, b = self.root / "dcp_a", self.root / "dcp_b"
+        dcp.save(self.state(1), checkpoint_id=a, no_dist=True)
+        with torch.no_grad():
+            self.model[0].bias.add_(0.125)
+        dcp.save(self.state(1), checkpoint_id=b, no_dist=True)
+        result = self.cli("training-resume-check", a, b)
+        self.assertEqual(result["status"], "different", result)
+        self.assertEqual(result["boundary"]["a"]["step"], 1)
+        self.assertEqual(result["boundary"]["differences"][0]["section"], "model")
+        self.assertIn("bias", result["boundary"]["differences"][0]["keys"][0])
+        shard = next(b.glob("*.distcp"))
+        shard.write_bytes(shard.read_bytes()[:10])
+        p = subprocess.run([sys.executable, "-B", str(ROOT / "scripts/toolbox.py"), "run",
+                            "training-resume-check", str(a), str(b)], text=True, capture_output=True)
+        self.assertEqual(p.returncode, 2)
+        self.assertIn("Truncated", p.stderr)
+        self.assertNotIn("Traceback", p.stderr)
+
+    def test_trainer_checkpoint(self):
+        self.update(self.data)
+        for name in ("reference", "resumed"):
+            target = self.root / name
+            target.mkdir()
+            (target / "trainer_state.json").write_text('{"global_step": 1,"log_history":[]}')
+            torch.save(self.opt.state_dict(), target / "optimizer.pt")
+            save_file(self.model.state_dict(), target / "model.safetensors")
+        report = self.cli("training-resume-check", self.root / "reference", self.root / "resumed")
+        self.assertEqual(report["status"], "partial")
+        self.assertIn("model", report["boundary"]["matches"])
+        self.assertIn("optimizer", report["boundary"]["matches"])
+        self.assertIn("rng", [m["section"] for m in report["boundary"]["missing"]])

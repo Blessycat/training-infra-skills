@@ -46,9 +46,9 @@
       "domain": "reliability",
       "title": "断点续训核验",
       "kind": "Checkpoint、训练状态与恢复日志",
-      "entry": "scripts/resume.py",
+      "entry": "scripts/check.py",
       "demo": {
-        "path": "scripts/resume.py",
+        "path": "scripts/check.py",
         "args": "\"$S/examples/continuous.json\" \"$S/examples/resumed.json\""
       }
     },
