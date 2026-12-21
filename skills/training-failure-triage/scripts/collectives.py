@@ -3,21 +3,13 @@ import argparse
 import json
 from pathlib import Path
 import sys
-
-
-def unique(pairs):
-    data = {}
-    for key, value in pairs:
-        if key in data:
-            raise ValueError(f"字段重复 {key!r}")
-        data[key] = value
-    return data
+import plain_data
 
 
 def read_object(path):
-    data = json.loads(path.read_text(encoding="utf-8-sig"), object_pairs_hook=unique)
+    data = plain_data.read(path)
     if not isinstance(data, dict):
-        raise ValueError("需要 JSON 对象")
+        raise ValueError("需要 Flight Recorder 对象")
     return data
 
 
@@ -52,7 +44,7 @@ def extract(data, group):
         if not isinstance(item, dict):
             raise ValueError("entries 需要对象")
         pgid = item.get("process_group")
-        if not isinstance(pgid, list) or len(pgid) != 2:
+        if not isinstance(pgid, (list, tuple)) or len(pgid) != 2:
             raise ValueError("process_group 需要 [组名, 描述]")
         if str(pgid[0]) != group:
             continue
@@ -67,7 +59,8 @@ def extract(data, group):
             ignored += 1
             continue
         seq = integer(item.get("collective_seq_id"), "collective_seq_id")
-        observed.setdefault(seq, []).append(dict(index=index, op=name, sizes=item.get("input_sizes")))
+        observed.setdefault(seq, []).append(dict(index=index, op=name, sizes=item.get("input_sizes"),
+                                                    state=item.get("state"), record_id=item.get("record_id")))
     return members, desc, observed, ignored
 
 
@@ -76,9 +69,9 @@ def analyze(args):
     for arg in args.dumps:
         tag, _, filename = arg.partition("=")
         rank, path = integer(int(tag), "rank"), Path(filename).resolve()
-        if path.suffix.lower() != ".json" or rank in views or path in paths:
-            raise ValueError("每个进程需要独立 JSON 文件")
-        data = read_object(path)
+        if rank in views or path in paths:
+            raise ValueError("每个进程需要独立转储文件")
+        data = getattr(args, "loaded", {}).get(path) or read_object(path)
         members, desc, seqs, count = extract(data, args.group)
         if rank not in members or (identity and identity != (members, desc)):
             raise ValueError("提供的 Rank 与组成员或各端组定义不一致")
@@ -106,8 +99,12 @@ def analyze(args):
                 sizes_unknown.append(seq)
             elif any(s != sizes[0] for s in sizes):
                 issues.append(dict(seq=seq, kind="allreduce_shape", calls=ops))
+    last_completed = {rank: max((seq for seq, calls in seqs.items()
+                                 if len(calls) == 1 and calls[0]["state"] == "completed"), default=None)
+                      for rank, seqs in views.items()}
     first = issues[0] if issues else None
     details = [f"未覆盖的 Rank {missing}，缺失或不唯一的序号 {incomplete[:12]}，忽略 P2P {ignored} 条"]
+    details.append(f"各进程最后可见 completed 序号 {last_completed}")
     if first:
         for rank, op in first["calls"].items():
             details.append(f"Rank {rank} entries[{op['index']}]　{op['op']}　{op['sizes']}")
@@ -116,7 +113,7 @@ def analyze(args):
     return dict(summary=(f"第一个可见不符在序号 {first['seq']}，{first['kind']}。" if first else
                          f"完整配对 {checked} 个序号，未发现可确认的不符。"),
                 details=details, missing_ranks=missing, incomplete=incomplete, ignored_p2p=ignored,
-                unknown_shapes=sizes_unknown, checked=checked, differences=issues)
+                last_completed=last_completed, unknown_shapes=sizes_unknown, checked=checked, differences=issues)
 
 
 def main():
@@ -134,7 +131,7 @@ def main():
             print(result["summary"])
             for note in result.get("details", []):
                 print(f"- {note}")
-    except (ValueError, OSError, OverflowError, RecursionError) as exc:
+    except (ValueError, OSError, OverflowError, RecursionError, EOFError, TypeError) as exc:
         print(f"输入无法使用　{exc}", file=sys.stderr)
         return 2
     return 0

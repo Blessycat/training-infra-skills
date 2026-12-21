@@ -35,10 +35,10 @@
       "domain": "reliability",
       "title": "训练故障排查",
       "kind": "进程日志、torchrun 目录与 Flight Recorder",
-      "entry": "scripts/triage.py",
+      "entry": "scripts/incident.py",
       "demo": {
-        "path": "scripts/triage.py",
-        "args": "0=\"$S/examples/rank0.txt\" 1=\"$S/examples/rank1.txt\" --world-size 2 --clocks-aligned"
+        "path": "scripts/incident.py",
+        "args": "\"$S/examples\" --world-size 2 --clocks-aligned --flight \"$S/examples\""
       }
     },
     {

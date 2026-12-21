@@ -70,7 +70,7 @@ def demo_command(skill, folder):
     return [sys.executable, "-B", str(entry), *args]
 
 
-def command(name, args):
+def analysis_command(name, args):
     """Dispatch an explicit, catalogued skill. File arguments stay relative to the caller."""
     folder = (SKILLS / name / "scripts").resolve()
     entry = (SKILLS / name / NATIVE[name]["entry"]).resolve()
@@ -144,7 +144,7 @@ def main(argv):
             show_catalog(args)
             return 0
         if args.command == "run":
-            return subprocess.run(command(args.name, args.args)).returncode
+            return subprocess.run(analysis_command(args.name, args.args)).returncode
         if args.command == "demo":
             return subprocess.run(demo_command(NATIVE[args.name], SKILLS / args.name)).returncode
         install(args)
