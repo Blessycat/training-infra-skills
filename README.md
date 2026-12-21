@@ -1,102 +1,61 @@
 # training-infra-skills
 
-**训练 Infra 工程师的 Skill 工具箱**
+面向训练 Infra 工程师的 Skill 工具箱，提供分布式训练的配置检查、数据校验、故障排查、性能分析和实验评估工具。
 
-凌晨两点，Rank 0 报通信超时。约 16 秒前，Rank 1 已经显存耗尽。重启后，权重能加载，loss 看起来正常，每步有效 token 也没变。训练接上了吗？
+每个 Skill 都可以单独安装到 Agent，也可以通过命令行直接运行。分析脚本读取已有的配置、日志和性能采集文件，无需启动训练作业。
 
-对照下一次更新，连续运行读到的是 `A B C D`，恢复后却是 `A B C C`。这时该看采样器的游标。换通信参数解决不了漏读的样本。
+[Skill 目录](skills/README.md) · [故障排查与恢复](workflows/recovery.md) · [实验设计与验收](workflows/experiment.md) · [项目设计](DESIGN.md)
 
-[按问题找工具](skills/README.md) · [看一次故障排查](workflows/recovery.md) · [看一次优化验收](workflows/experiment.md) · [何时接着用 msagent](catalog/msagent.md)
+## 功能
 
-## 先跑一次
+仓库提供 24 个 Skill。其中，[training-triage](skills/training-triage/SKILL.md) 根据任务描述和输入文件类型推荐工具，其余 23 个按功能分为六类。
 
-在仓库根目录执行。示例用合成数据，Python 3.9+ 标准库即可，不需要训练框架或加速卡。读取 TOML 需要 Python 3.11+。
-
-```bash
-python3 examples/recovery.py
-python3 examples/recovery.py --missing-rank
-python3 examples/recovery.py --fixed
-```
-
-第一条会定位多读的 C 和少读的 D。第二条拿掉 Rank 1 的日志，这时不能再断言谁先出错。第三条模拟修复游标，检查恢复后的第一次更新。
-
-## 我手里有这些材料，先查什么？
-
-仓库有 **23 个专项 Skill 和 1 个选工具的入口**。每个都能单独安装。知道要查什么，点表中的链接就能看到输入格式、命令和结果怎么读。
-
-| 工作 | 常见问题 | 从这里开始 |
+| 领域 | `--domain` | 专项工具 |
 | --- | --- | --- |
-| 开跑与资源 | 申请 16 卡却起了 128 个进程，哪里多起了一层？ | [Slurm 与 torchrun](skills/training-launch-audit/SKILL.md) · [配方和短训](skills/training-preflight/SKILL.md) · [排队和首步](skills/training-startup-timeline/SKILL.md) · [权重分片](skills/training-checkpoint-audit/SKILL.md) |
-| 样本与 RL 数据 | 换了 DP、packing 或 rollout 策略，实际训练了什么？ | [样本守恒](skills/training-sample-audit/SKILL.md) · [跨文档标签](skills/training-packing-check/SKILL.md) · [轨迹消费](skills/training-rl-rollout-audit/SKILL.md) |
-| 数值与收敛 | 梯度哪一步开始异常？前向一致，反向呢？ | [尖刺定位](skills/training-loss-spike/SKILL.md) · [张量和更新比对](skills/training-numerics-diff/SKILL.md) |
-| 故障与续训 | 集体超时谁先报错？恢复后会多做一次更新吗？ | [Rank 日志](skills/training-failure-triage/SKILL.md) · [Flight Recorder](skills/training-collective-check/SKILL.md) · [断点恢复](skills/training-resume-check/SKILL.md) |
-| 性能与集群 | 有一张卡通信特别短，为什么全组反而变慢？ | [快慢卡](skills/training-rank-skew/SKILL.md) · [FSDP2 预取](skills/fsdp2-profile-analysis/SKILL.md) · [取数](skills/training-input-stalls/SKILL.md) · [内核](skills/training-kernel-hotspots/SKILL.md) · [显存](skills/training-memory-snapshot/SKILL.md) · [MoE](skills/training-moe-balance/SKILL.md) · [NCCL 基线](skills/training-nccl-sweep/SKILL.md) |
-| 实验与合入 | 步时下降了，为什么每百万有效 token 更贵？ | [两轮对照](skills/training-run-compare/SKILL.md) · [扩展效率](skills/training-scaling/SKILL.md) · [长训成本](skills/training-goodput/SKILL.md) · [变更评审](skills/training-change-review/SKILL.md) |
+| 作业启动与资源 | `launch` | [训练配置检查](skills/training-preflight/SKILL.md)、[Slurm 与 torchrun 参数核对](skills/training-launch-audit/SKILL.md)、[权重分片校验](skills/training-checkpoint-audit/SKILL.md)、[启动耗时分析](skills/training-startup-timeline/SKILL.md) |
+| 训练数据 | `data` | [样本消费核对](skills/training-sample-audit/SKILL.md)、[序列打包与标签校验](skills/training-packing-check/SKILL.md)、[RL 轨迹消费核对](skills/training-rl-rollout-audit/SKILL.md) |
+| 数值与收敛 | `correctness` | [Loss 与梯度尖刺定位](skills/training-loss-spike/SKILL.md)、[前向、反向及参数更新比对](skills/training-numerics-diff/SKILL.md) |
+| 故障与续训 | `reliability` | [多进程日志分析](skills/training-failure-triage/SKILL.md)、[集合通信序列核对](skills/training-collective-check/SKILL.md)、[断点续训校验](skills/training-resume-check/SKILL.md) |
+| 性能与集群 | `performance` | [FSDP2 通信与预取](skills/fsdp2-profile-analysis/SKILL.md)、[Rank 间耗时差异](skills/training-rank-skew/SKILL.md)、[DataLoader 取数](skills/training-input-stalls/SKILL.md)、[Kernel 热点](skills/training-kernel-hotspots/SKILL.md)、[CUDA 显存](skills/training-memory-snapshot/SKILL.md)、[MoE 负载](skills/training-moe-balance/SKILL.md)、[NCCL 通信基线](skills/training-nccl-sweep/SKILL.md) |
+| 实验与评审 | `experiments` | [训练实验对比](skills/training-run-compare/SKILL.md)、[扩展效率](skills/training-scaling/SKILL.md)、[长训成本](skills/training-goodput/SKILL.md)、[代码变更评审](skills/training-change-review/SKILL.md) |
 
-拿不准时，用 [training-triage](skills/training-triage/SKILL.md) 描述现象。下列两次问的是同一件事，手头材料不同，第一步也不同。
+## 环境要求
 
-```bash
-python3 scripts/toolbox.py route "训练突然超时" --kind rank-logs
-python3 scripts/toolbox.py route "训练突然超时" --kind flight-recorder
-python3 scripts/toolbox.py list --domain performance
-python3 scripts/toolbox.py demo training-moe-balance
+- Python 3.9 或更高版本。读取 TOML 配置需要 Python 3.11 或更高版本。
+- 仓库内的分析脚本仅依赖 Python 标准库。第三方依赖和设备要求见[外部工具目录](catalog/README.md)。
+
+## 安装
+
+命令行工具无需安装。为 Agent 安装 Skill 时，可以将 `skills/<skill-name>/` 整个目录复制到 Agent 的技能目录，也可以在仓库根目录使用安装脚本。
+
+```text
+python3 scripts/toolbox.py install <skill-name> [<skill-name> ...] --dest <skills-dir> [--apply]
+python3 scripts/toolbox.py install --domain <domain> --dest <skills-dir> [--apply]
+python3 scripts/toolbox.py install --all --dest <skills-dir> [--apply]
 ```
 
-也可以传 `--artifact 文件` 识别常见的表头和 JSON 字段。文件头只能提示格式。日志、sacct、Trace 等可以按各入口支持的格式读取。样本消费、路由分配、恢复摘要等需要训练端先导出约定的字段。每项附合成输入，先对照格式再分析自己的数据。
+`--dest` 指定 Agent 的技能目录，`--grouped` 可按领域创建子目录。脚本默认只显示安装计划，指定 `--apply` 后才写入文件。目标路径已存在时，脚本会停止安装，不覆盖已有文件。
 
-## 改完一个融合算子，吞吐提高了多少？
+## 使用
 
-假设步时从 10 秒降到 8 秒。先看看每一步真正用于训练的 token 数。下面两组实验的步时完全一样，结论却相反。
+Agent 加载 Skill 后，可按名称调用。各 Skill 的 `SKILL.md` 说明了输入格式、运行参数、输出字段和适用范围。部分分析需要训练端按约定导出数据。
 
-```bash
-S=skills/training-run-compare
-E="$S/examples"
-python3 "$S/scripts/compare.py" "$E/base.txt" "$E/candidate.txt" --facts "$E/facts.json"
-python3 "$S/scripts/compare.py" "$E/base.txt" "$E/controlled.txt" --facts "$E/controlled.json"
-```
+命令行入口为 `python3 scripts/toolbox.py <子命令> [参数]`。各子命令均支持 `--help`。
 
-| 合成实验 | 步时 | 每步有效 token | 实际吞吐变化 |
-| --- | ---: | ---: | ---: |
-| 样本也变了 | 10 → 8 秒 | 10,000 → 7,200 | **−10%**，无法归因到算子 |
-| 固定工作量 | 10 → 8 秒 | 10,000 → 10,000 | **+25%**，达到示例设定的 5% 目标 |
+| 子命令 | 用途 |
+| --- | --- |
+| `list` | 列出仓库中的 Skill，支持按领域筛选 |
+| `route` | 根据任务描述、`--kind` 指定的输入类型或 `--artifact` 指定的文件推荐工具 |
+| `install` | 安装指定的 Skill、某个领域的全部 Skill 或整个工具箱 |
+| `demo` | 使用内置合成数据运行指定 Skill |
+| `msagent` | 查看 [msagent 专项工具](catalog/msagent.md)，通过 `--msagent-root` 核对已安装的 Skill 清单 |
 
-想看曲线时，在同一个终端运行下面的命令，打开打印出的 HTML 文件。把鼠标移到数据点上，可以看到更新步、观测值和原始行号。
+msagent 专项工具由上游独立维护，需单独安装。
 
-```bash
-OUT=$(mktemp -d) &&
-python3 "$S/scripts/compare.py" "$E/base.txt" "$E/candidate.txt" \
-  --facts "$E/facts.json" --html > "$OUT/compare.html" &&
-echo "$OUT/compare.html"
-```
-
-换成自己的日志时可以先去掉 `--facts`。脚本会给出两侧共同更新的观测值、单侧缺步和缺少的证据。日志里的 `tps` 可能是单卡统计，不能直接当作全局有效吞吐。[日志格式和验收条件](skills/training-run-compare/references/inputs.md)
-
-**能把收益归到通信吗？** 运行下面的演示。它把训前检查、日志对比和 FSDP2 采集对齐到同一个合成实验。第二条命令拿掉对应关系，保留吞吐结果，停止逐步归因。
+## 测试
 
 ```bash
-python3 examples/walkthrough.py
-python3 examples/walkthrough.py --without-map
+python3 -B scripts/check.py
 ```
 
-具体到某层时，AllGather 持续 13 ms，其中 8 ms 与计算重叠，2 ms 与其他通信重叠，仅 3 ms 独占。还要知道计算何时需要这批参数，才能判断等了多久。运行 `python3 scripts/toolbox.py demo fsdp2-profile-analysis` 打开打印出的 HTML 路径。[如何读自己的采集](skills/fsdp2-profile-analysis/references/commands.md)
-
-## 给 Agent 装哪些
-
-可以只复制 `skills/<名称>` 整个目录。也可以用安装命令先预览，再加 `--apply` 写入。遇到同名目录会停止，不会覆盖已有版本。
-
-```bash
-python3 scripts/toolbox.py install training-triage training-launch-audit --dest "$HOME/.codex/skills"
-python3 scripts/toolbox.py install --domain reliability --dest .msagent/skills --grouped
-```
-
-安装后重新加载 Agent，就可以这样问。
-
-> 用 $training-failure-triage 查这次作业。三个节点的时钟没对过，先分别列出各 Rank 第一条异常和行号。
-
-> 用 $fsdp2-profile-analysis 查 Rank 0 的 Step 7。哪次 AllGather 有预取标记，能对应到具体模块吗？
-
-已在使用 msagent 的项目，可以用 `python3 scripts/toolbox.py msagent --msagent-root .msagent/skills` 核对清单。[20 个可选的上游专项入口](catalog/msagent.md)单独列出。工具箱不会安装或执行它们。
-
-真实配置、转储、轨迹 ID 和日志请保留在受控环境。共享报告前检查路径、组名、环境变量和实验标识。
-
-[仓库结构与测试](DESIGN.md) · [外部工具与参考实践](catalog/README.md) · [GitHub Actions](https://github.com/Blessycat/training-infra-skills/actions/workflows/check.yml)
+测试使用合成数据，覆盖各 Skill 的分析逻辑、独立安装和跨工具数据传递。[GitHub Actions](https://github.com/Blessycat/training-infra-skills/actions/workflows/check.yml) 在 Python 3.9、3.12 和 3.14 上运行回归测试。
