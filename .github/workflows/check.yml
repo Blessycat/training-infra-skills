@@ -42,6 +42,20 @@ jobs:
       - name: Inspect the project without importing TorchTitan
         if: matrix.python == '3.12'
         run: python3 -IB integration/check_upstream.py upstream-torchtitan
+      - name: Read public NVIDIA Flight Recorder test data
+        if: matrix.python == '3.12'
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          repository: NVIDIA/nvidia-resiliency-ext
+          ref: 61803bca472b8554424a475fac44bb5623981304
+          persist-credentials: false
+          path: upstream-nvrx
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /tests/attribution/unit/fr_traces/gpu_error_1st/_dump_*
+      - name: Inspect multi-group binary Flight Recorder data
+        if: matrix.python == '3.12'
+        run: python3 -IB integration/check_flight.py upstream-nvrx/tests/attribution/unit/fr_traces/gpu_error_1st
 
   pytorch:
     if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name != github.repository

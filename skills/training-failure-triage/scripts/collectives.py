@@ -60,7 +60,8 @@ def extract(data, group):
             continue
         seq = integer(item.get("collective_seq_id"), "collective_seq_id")
         observed.setdefault(seq, []).append(dict(index=index, op=name, sizes=item.get("input_sizes"),
-                                                    state=item.get("state"), record_id=item.get("record_id")))
+                                                    dtypes=item.get("input_dtypes"), state=item.get("state"),
+                                                    record_id=item.get("record_id")))
     return members, desc, observed, ignored
 
 
@@ -81,6 +82,8 @@ def analyze(args):
         ignored += count
         views[rank] = seqs
         paths.add(path)
+    if not views:
+        raise ValueError("选定的组没有进程记录")
     missing = sorted(set(members) - views.keys())
     issues, incomplete, checked, sizes_unknown = [], [], 0, []
     for seq in sorted(set().union(*(r.keys() for r in views.values()))):
@@ -99,6 +102,9 @@ def analyze(args):
                 sizes_unknown.append(seq)
             elif any(s != sizes[0] for s in sizes):
                 issues.append(dict(seq=seq, kind="allreduce_shape", calls=ops))
+            dtypes = [v["dtypes"] for v in ops.values()]
+            if all(isinstance(ds, (tuple, list)) and ds for ds in dtypes) and any(ds != dtypes[0] for ds in dtypes):
+                issues.append(dict(seq=seq, kind="allreduce_dtype", calls=ops))
     last_completed = {rank: max((seq for seq, calls in seqs.items()
                                  if len(calls) == 1 and calls[0]["state"] == "completed"), default=None)
                       for rank, seqs in views.items()}
@@ -113,7 +119,7 @@ def analyze(args):
     return dict(summary=(f"第一个可见不符在序号 {first['seq']}，{first['kind']}。" if first else
                          f"完整配对 {checked} 个序号，未发现可确认的不符。"),
                 details=details, missing_ranks=missing, incomplete=incomplete, ignored_p2p=ignored,
-                last_completed=last_completed, unknown_shapes=sizes_unknown, checked=checked, differences=issues)
+                members=members, description=desc, last_completed=last_completed, unknown_shapes=sizes_unknown, checked=checked, differences=issues)
 
 
 def main():

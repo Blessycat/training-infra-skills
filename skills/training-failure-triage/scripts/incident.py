@@ -140,16 +140,38 @@ def flight(path, group):
         seen[rank] = source.resolve()
         groups.update(doc["pg_config"])
         loaded[source.resolve()] = doc
-    if group is None:
-        if len(groups) != 1:
-            raise ValueError(f"请用 --group 指定一个进程组，可见 {sorted(groups)[:16]}")
-        group = next(iter(groups))
-    specs = [f"{rank}={file}" for rank, file in seen.items() if group in loaded[file]["pg_config"]]
-    if not specs:
-        raise ValueError("指定进程组没有转储")
-    result = collectives.analyze(argparse.Namespace(dumps=specs, group=group, loaded=loaded))
-    result.update(group=group, sources=specs)
-    return result
+    def one_group(target):
+        specs = [f"{rank}={file}" for rank, file in sorted(seen.items()) if target in loaded[file]["pg_config"]]
+        if not specs:
+            raise ValueError("指定进程组没有转储")
+        result = collectives.analyze(argparse.Namespace(dumps=specs, group=target, loaded=loaded))
+        result.update(group=target, sources=specs)
+        return result
+
+    if not groups:
+        raise ValueError("缺少进程组定义")
+    if group is not None or len(groups) == 1:
+        return one_group(group if group is not None else next(iter(groups)))
+    by_group, rejected, details, differences = {}, {}, [], []
+    for target in sorted(groups):
+        try:
+            item = one_group(target)
+        except ValueError as exc:
+            rejected[target] = str(exc)
+            details.append(f"组 {target}　无法配对　{exc}")
+            continue
+        by_group[target] = item
+        differences.extend(dict(group=target, **row) for row in item["differences"])
+        if item["differences"] or item["incomplete"] or item["missing_ranks"]:
+            details.append(f"组 {target} {item['description']}　{item['summary']}　{item['details'][0]}")
+    if not by_group:
+        raise ValueError("没有可分析的进程组，请核实转储版本及组定义")
+    checked = sum(item["checked"] for item in by_group.values())
+    return dict(group="全部", groups=by_group, rejected=rejected, differences=differences, checked=checked,
+                summary=f"读取 {len(seen)} 份转储，分析 {len(by_group)} 组，跳过 {len(rejected)} 组，"
+                        f"完整配对 {checked} 个序号，发现 {len(differences)} 项差异。",
+                details=details[:30])
+
 
 
 def analyze(args):
