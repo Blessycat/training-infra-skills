@@ -1,0 +1,21 @@
+__pycache__/
+*.py[cod]
+.DS_Store
+.ruff_cache/
+.pytest_cache/
+.venv/
+# Keep profiling artifacts, private mappings and generated reports out of public changes.
+ASCEND_PROFILER_OUTPUT/
+*.db
+*.db-*
+*.sqlite*
+*.csv
+*.json
+*.jsonl
+*.gz
+*.html
+*.pt
+*.pth
+*.nsys-rep
+*.pftrace
+.env
