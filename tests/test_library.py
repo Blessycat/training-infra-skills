@@ -113,3 +113,18 @@ class Library(unittest.TestCase):
         self.assertEqual(check("a")["events"], [])
         self.assertEqual(check("b")["events"][0]["step"], 3)
         self.assertEqual(check("b")["events"][0]["line"], 3)
+
+    def test_three_recovery_paths(self):
+        script = ROOT / "examples/recovery.py"
+        failed = self.call(script)
+        self.assertIn("Rank 1 的 oom", failed)
+        self.assertIn("有效 token 差 0", failed)
+        self.assertIn("少读 D 共 1 次", failed)
+        self.assertIn("多读 C 共 1 次", failed)
+        partial = self.call(script, "--missing-rank")
+        self.assertIn("无法确定全局先后", partial)
+        self.assertNotIn("oom", partial.lower())
+        self.assertIn("少读 D", partial)
+        fixed = self.call(script, "--fixed")
+        self.assertIn("只覆盖这一次更新", fixed)
+        self.assertNotIn("多读", fixed)

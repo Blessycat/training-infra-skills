@@ -1,20 +1,32 @@
 # 训练 Infra 工程师的 Skill 工具箱
 
-一个训练改动通常要回答三个问题。开跑前要知道配方是否自洽，跑完要知道实际收益，遇到异常还要追到训练代码和设备事件。每个问题都有独立的输入和能验收的结果，所以保留三个入口。可以从任意一项开始。
+按工程师手里能核对的材料拆分工具。例如“重启后 loss 不对”，第一步可能是比较两次更新，也可能是检查恢复的状态。如果下一批样本已经不同，先核对游标和消费顺序。直接打开每个算子的输出，往往会看到大量由输入不同引起的差异。
 
-| 用户的问题 | 本仓负责的部分 | 交给其他工具或工程师 |
+[工作目录](skills/README.md)按开跑、数据、数值、故障、性能和实验六类展示，磁盘上每项都是 `skills/<name>`，复制一个目录就能使用。`training-triage` 单独负责选入口。它不代替专用工具，也不跨目录导入其他 Skill 的代码。
+
+## 一个问题如何交给下一个工具
+
+| 起点 | 需要交给下一项的材料 | 何时停止 |
 | --- | --- | --- |
-| 如何设计和启动实验 | [训前检查](skills/training-preflight/SKILL.md)核对配置、数据和短训证据 | 目标仓实现模型和加载器，运行平台负责启动和调度 |
-| 换一版实现有什么影响 | [两轮对比](skills/training-run-compare/SKILL.md)按更新、有效工作量和控制条件比较 | 训练团队定义精度、成本与稳定性要求，决定是否扩大试验 |
-| 慢在通信、计算还是别处 | [FSDP2 分析](skills/fsdp2-profile-analysis/SKILL.md)给出窗口、设备事件和模块关联 | 结合后端通信工具和目标实现验证可疑路径 |
-| 数值变化、故障恢复和合入评审 | [排查与恢复流程](workflows/recovery.md)列出先后次序、反例与待补材料 | 逐算子比对、现场处置和保存加载仍使用相应框架或[上游专项工具](catalog/README.md) |
+| 作业起不来 | 从 sbatch 核对节点、任务与每节点进程数，再看配方的并行乘积和全局批量 | 资源数取决于运行时变量时，先要调度结果 |
+| 吞吐变了 | 日志里的已提交更新、有效 token、同批样本、稳定窗口。可把对比结果 JSON 直接交给尖刺定位 | 无更新与 Profiler Step 映射时，保留训练观测，暂停设备归因 |
+| 超时或失联 | 尝试编号、各进程首个异常、时钟关系。再查同组调用序号或分配器快照 | 缺 Rank 或时间不可比时不排序全局首错 |
+| 恢复后轨迹变了 | 保存边界、连续对照、下一批摘要与每个 DP 分片的样本记录 | 同步训练和异步轨迹的消费语义不同，重放规则需单独确认 |
+| 换了算子或通信路径 | 相同输入、前反向和一次参数更新、真实调用证据、受控训练结果和版本 | 没有当前版本的执行证据，不能声称新路径已验证 |
+
+## 向 msagent 借鉴了什么
+
+- 参考[按领域列问题和提示词的目录](https://github.com/Ascend/msagent/blob/9ffb1c767b3147cd6e4c5525143ee602dd0438e4/skills/README.md)，为每项列出实际问法、最少材料和下一步。安装器支持平铺或按领域分组，参考[项目级安装位置](https://github.com/Ascend/msagent/blob/9ffb1c767b3147cd6e4c5525143ee602dd0438e4/src/msagent/skills/installer.py)及[清单发现机制](https://github.com/Ascend/msagent/blob/9ffb1c767b3147cd6e4c5525143ee602dd0438e4/src/msagent/skills/factory.py)。
+- 参考[快慢卡场景评测](https://github.com/Ascend/msagent/blob/9ffb1c767b3147cd6e4c5525143ee602dd0438e4/tests/benchmark/benchmarks/cluster_fast_slow_rank_skill.yaml)，为[问题集](skills/training-triage/examples/scenarios.json)记录应该选的工具、容易误选的工具和判断边界。CI 检查确定性的路由和脚本结果。`guard` 是人工复核回答时看的条件，未对模型自由回答打分。
+- 昇腾专项、msProbe 和算子工具见[可选入口](catalog/msagent.md)。只读清单，未复制上游实现。外部工具与本仓有相近功能时按输入分流，例如梯度曲线只定位到更新，msProbe 数据才适合继续追到算子。
 
 ## 目录之间的约定
 
 - `skills/<name>/` 独立安装。入口写在 `SKILL.md`，确定的计算由 `scripts/` 实现，按需查阅 `references/`。各自保留可公开的合成输入和 `tests/`。不依赖另一个 Skill 的私有 Python 模块。
 - `workflows/` 记录工程师如何在多个工具间传递证据。交接包含作业与尝试编号、Rank 与更新窗口、固定条件与工作量、带单位的原始证据位置和剩余疑问。
 - `catalog/` 提供外部实现的原文、许可链接和适用条件。不自动安装依赖。外部工具需要设备、网络或写入权限时，先核对当前任务授权。
-- 根目录的 [walkthrough.py](examples/walkthrough.py) 只演示合成任务，不接受训练数据。各 Skill 的入口可单独调用。没有总控服务或永久状态。
+- [优化验收](examples/walkthrough.py)和[故障恢复](examples/recovery.py)用同一案例里的合成材料跑多个公开入口，不读取用户文件。
+- [toolbox.py](scripts/toolbox.py) 负责查目录、演示和安装。目录数据在 [routes.json](skills/training-triage/references/routes.json)。新增能力时同时更新索引、问题集和独立安装测试。`next` 是有条件的建议，不触发下一个程序。
 - 目录级 [tests](tests) 负责验证公开示例、独立安装和跨工具边界。命令行输出写到标准输出，诊断错误写到标准错误。不同入口的退出码语义见各自说明。
 
 独立问题、有代表性的输入和能推翻错误结论的反例齐全，再考虑增加入口。只有后端字段不同，就先加到现有读取逻辑。多项结果足以支持结论时，把操作顺序写成工作示例。
