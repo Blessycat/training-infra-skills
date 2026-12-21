@@ -10,7 +10,7 @@ from trainlog import distinct, read
 from summary import report
 
 IDENTITY = ("hardware", "workload", "precision", "controls")
-RUN_FIELDS = set(IDENTITY) | {"devices", "tokens_per_update", "path_verified"}
+RUN_FIELDS = set(IDENTITY) | {"devices", "tokens_per_update", "samples_per_update", "path_verified"}
 LIMITS = {"loss_atol", "grad_norm_atol", "min_gain_pct", "memory_limit_gib"}
 
 
@@ -28,7 +28,7 @@ def validate_facts(data):
         for key, val in item.items():
             if key in IDENTITY and (not isinstance(val, str) or not val.strip()):
                 raise ValueError(f"{side}.{key} 需要非空标识")
-            if key in {"devices", "tokens_per_update"} and (type(val) is not int or val <= 0):
+            if key in {"devices", "tokens_per_update", "samples_per_update"} and (type(val) is not int or val <= 0):
                 raise ValueError(f"{side}.{key} 应为正整数")
             if key == "path_verified" and type(val) is not bool:
                 raise ValueError(f"{side}.path_verified 应为布尔值")
@@ -46,9 +46,10 @@ def window(rows, facts, steps):
             excluded[row["phase"]] += 1
             continue
         row = row.copy()
-        if "tokens_per_update" in facts:
-            if row.setdefault("effective_tokens", facts["tokens_per_update"]) != facts["tokens_per_update"]:
-                raise ValueError(f"第 {row['line']} 行有效 token 与 facts 冲突")
+        for unit in ("samples", "tokens"):
+            fixed = unit + "_per_update"
+            if fixed in facts and row.setdefault("effective_" + unit, facts[fixed]) != facts[fixed]:
+                raise ValueError(f"第 {row['line']} 行的 {unit} 与 facts 冲突")
         keep[step] = row
     return keep, dict(excluded)
 
@@ -64,23 +65,29 @@ def midpoint(values):
 
 def stats(rows, facts):
     out = {}
-    for key in ("loss", "grad_norm", "seconds", "memory_gib", "tps", "effective_tokens"):
+    for key in ("loss", "grad_norm", "seconds", "memory_gib", "tps", "effective_tokens", "effective_samples"):
         values = [row[key] for row in rows if key in row]
         out[key] = {"count": len(values), "median": midpoint(values),
                     "max": max(values, default=None)}
-    out["tokens_per_second"] = out["device_hours_per_million_tokens"] = None
-    out["total_seconds"] = out["total_effective_tokens"] = None
+    out["total_seconds"] = None
     if out["seconds"]["count"] == len(rows):
         out["total_seconds"] = math.fsum(row["seconds"] for row in rows)
-    if out["effective_tokens"]["count"] == len(rows):
-        out["total_effective_tokens"] = sum(row["effective_tokens"] for row in rows)
-    if out["total_seconds"] and out["total_effective_tokens"] is not None:
-        rate = out["total_effective_tokens"] / out["total_seconds"]
-        if not math.isfinite(rate):
-            raise ValueError("有效吞吐超出数值范围，请核实单位")
-        out["tokens_per_second"] = rate
-        if rate and "devices" in facts:
-            out["device_hours_per_million_tokens"] = facts["devices"] * 1e6 / (3600 * rate)
+    for unit in ("tokens", "samples"):
+        key = "effective_" + unit
+        speed_key = unit + "_per_second"
+        cost_key = "device_hours_per_million_" + unit
+        out[speed_key] = out[cost_key] = out["total_" + key] = None
+        if out[key]["count"] != len(rows):
+            continue
+        total = sum(row[key] for row in rows)
+        out["total_" + key] = total
+        if out["total_seconds"]:
+            rate = total / out["total_seconds"]
+            if not math.isfinite(rate):
+                raise ValueError("有效吞吐超出数值范围，请核实单位")
+            out[speed_key] = rate
+            if rate and "devices" in facts:
+                out[cost_key] = facts["devices"] * 1e6 / (3600 * rate)
     return out
 
 
@@ -93,7 +100,7 @@ def pct(before, after):
     return change
 
 
-def evidence(a, b, common, facts, steps):
+def evidence(a, b, common, facts, steps, units):
     missing, conflicts = [], []
     fa, fb = facts.get("a", {}), facts.get("b", {})
     for key in (*IDENTITY, "devices"):
@@ -115,13 +122,17 @@ def evidence(a, b, common, facts, steps):
         missing.append("complete_interval")
     if not steps and any("phase" not in stream[i] for stream in (a, b) for i in common):
         missing.append("steady_window")
-    for key in ("seconds", "effective_tokens"):
+    if not units:
+        missing.append("work_amount")
+    if any("seconds" not in stream[i] for stream in (a, b) for i in common):
+        missing.append("seconds")
+    for unit in sorted(units):
+        key = "effective_" + unit
         if any(key not in stream[i] for stream in (a, b) for i in common):
             missing.append(key)
-    if any(a[i]["effective_tokens"] != b[i]["effective_tokens"] for i in common
-           if "effective_tokens" in a[i] and "effective_tokens" in b[i]):
-        conflicts.append("effective_tokens")
-    if any(stream[i].get("effective_tokens") == 0 for stream in (a, b) for i in common):
+        if any(a[i][key] != b[i][key] for i in common if key in a[i] and key in b[i]):
+            conflicts.append(key)
+    if any(stream[i].get("effective_" + u) == 0 for stream in (a, b) for i in common for u in units):
         conflicts.append("empty_update")
     if any(stream[i]["nonfinite"] for stream in (a, b) for i in common):
         conflicts.append("nonfinite")
@@ -173,7 +184,7 @@ def health(rows, paired_steps):
     }
 
 
-def compare(a_rows, b_rows, facts, steps=None):
+def compare(a_rows, b_rows, facts, steps=None, work_unit=None):
     """Compare already selected streams, never aggregating ranks or retries."""
     validate_facts(facts)
     if steps and (steps[0] < 0 or steps[0] > steps[1]):
@@ -187,8 +198,19 @@ def compare(a_rows, b_rows, facts, steps=None):
     pairs = [{"a": a[i], "b": b[i]} for i in common]
     left = stats([a[i] for i in common], facts.get("a", {}))
     right = stats([b[i] for i in common], facts.get("b", {}))
-    proof = evidence(a, b, common, facts, steps)
-    gain = pct(left["tokens_per_second"], right["tokens_per_second"])
+    units = {u for u in ("tokens", "samples")
+             if left["effective_" + u]["count"] or right["effective_" + u]["count"]}
+    if work_unit is None:
+        if len(units) > 1:
+            raise ValueError("存在多种工作量单位，请用 --work-unit 选择计量单位，两侧需提供相同单位")
+        work_unit = next(iter(units), None)
+    elif work_unit not in ("samples", "tokens") or (units and work_unit not in units):
+        raise ValueError("计量单位与实际记录不符")
+    if work_unit:
+        units.add(work_unit)
+    proof = evidence(a, b, common, facts, steps, units)
+    rate_key = work_unit + "_per_second" if work_unit else None
+    gain = pct(left.get(rate_key), right.get(rate_key))
     speed = proof["state"]
     if speed == "comparable":
         speed = ("insufficient" if "min_gain_pct" not in facts or gain is None else
@@ -202,7 +224,7 @@ def compare(a_rows, b_rows, facts, steps=None):
         elif right["memory_gib"]["count"] == len(common):
             memory = "pass"
     return {
-        "schema": "training-run-compare/v1",
+        "schema": "training-run-compare/v1", "work_unit": work_unit,
         "window": {"requested": steps, "common": common, "only_a": sorted(a.keys() - b.keys()),
                    "only_b": sorted(b.keys() - a.keys()), "excluded_a": excluded_a, "excluded_b": excluded_b},
         "a": left, "b": right, "comparability": proof,
@@ -227,6 +249,7 @@ def main():
         parser.add_argument("--attempt-" + side, type=int)
     parser.add_argument("--steps", nargs=2, type=int, metavar=("FIRST", "LAST"),
                         help="inclusive confirmed steady optimizer updates")
+    parser.add_argument("--work-unit", choices=("tokens", "samples"), help="unit for the primary throughput comparison")
     parser.add_argument("--facts", help="optional JSON control identifiers and thresholds")
     output = parser.add_mutually_exclusive_group()
     output.add_argument("--html", action="store_true", help="print a standalone HTML report")
@@ -245,7 +268,7 @@ def main():
                 rows.append(data)
             except ValueError as exc:
                 raise ValueError(f"{side.upper()} 日志，{exc}") from exc
-        result = compare(*rows, facts, args.steps)
+        result = compare(*rows, facts, args.steps, args.work_unit)
         result["streams"] = streams
         if args.html:
             from charts import document

@@ -6,6 +6,7 @@ NAMES = {
     "controls": "其余固定条件", "devices": "卡数", "update_set": "更新步集合",
     "complete_interval": "连续更新记录", "steady_window": "明确的稳态窗口",
     "seconds": "逐步耗时", "effective_tokens": "逐步全局有效 token",
+    "effective_samples": "逐步全局有效样本数", "work_amount": "全局有效工作量",
     "empty_update": "空更新", "nonfinite": "非有限指标",
     "a.path_verified": "基线实现命中", "b.path_verified": "候选实现命中",
 }
@@ -23,10 +24,11 @@ def takeaways(r):
     if any(item["outside_comparison"] for item in r["stream_health"].values()):
         return "对比窗口以外出现非有限指标。保留窗口内的结果，先复核异常所在的原始记录。"
     if "empty_update" in problems:
-        return "有更新的有效监督为零。核对分片、掩码和是否跳过了更新。"
-    if problems & {"effective_tokens", "workload"}:
-        if "workload" in proof["conflicts"] or "effective_tokens" in proof["conflicts"]:
-            return "工作量或样本改变了。先核对样本顺序和掩码，当前差异不能归因给这次改动。"
+        return "有更新的有效工作量为零。核对数据输入、计数方式和更新状态。"
+    work_keys = {"effective_tokens", "effective_samples", "work_amount", "workload"}
+    if problems & work_keys:
+        if work_keys & set(proof["conflicts"]):
+            return "工作量或样本改变了。先核对样本范围和计数规则，当前差异不能归因给这次改动。"
         return "先补每次更新的全局有效工作量和样本标识。日志 tps 无法证明有效吞吐。"
     if problems & {"rank_view", "complete_interval", "update_set", "steady_window"}:
         return "核对进程、重试和共同稳态窗口，先排除缺步或错误配对。"
@@ -76,10 +78,14 @@ def observed(r):
         agg = "max" if key == "memory_gib" else "median"
         cells = [f"{display(x[key][agg])} ({x[key]['count']}/{n})" for x in (r["a"], r["b"])]
         rows.append([label, *cells])
-    for key, label in (("total_effective_tokens", "有效 token 合计"), ("total_seconds", "耗时合计 (s)"),
-                       ("tokens_per_second", "全局有效 token/s"),
-                       ("device_hours_per_million_tokens", "每百万有效 token 卡时")):
-        rows.append([label, display(r["a"][key]), display(r["b"][key])])
+    units = [r.get("work_unit")] if r.get("work_unit") else []
+    rows.append(["耗时合计 (s)", display(r["a"]["total_seconds"]), display(r["b"]["total_seconds"])])
+    for unit in units:
+        label = "有效样本" if unit == "samples" else "有效 token"
+        for key, title in (("total_effective_" + unit, label + "合计"),
+                           (unit + "_per_second", "全局" + label + "/s"),
+                           ("device_hours_per_million_" + unit, "每百万" + label + "卡时")):
+            rows.append([title, display(r["a"][key]), display(r["b"][key])])
     return rows
 
 

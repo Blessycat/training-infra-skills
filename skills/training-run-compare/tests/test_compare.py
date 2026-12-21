@@ -236,5 +236,58 @@ class TestComparison(unittest.TestCase):
         self.assertEqual(compare(a, b, facts())["window"]["excluded_b"], {"checkpoint": 1})
 
 
+class TestWorkUnits(unittest.TestCase):
+    def test_samples_across_text_json_and_html(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            a, b = Path(tmp) / "a.txt", Path(tmp) / "b.jsonl"
+            a.write_text("step: 1 seconds: 4 effective_samples: 200 phase: steady\n")
+            b.write_text('{"step":1,"seconds":2,"effective_samples":200,"phase":"steady"}\n')
+            params = [str(a), str(b), "--facts", "controlled.json"]
+            result = run(*params, "--json")
+            self.assertEqual(result.returncode, 0, result.stderr)
+            report = json.loads(result.stdout)
+            self.assertEqual(report["work_unit"], "samples")
+            self.assertEqual(report["b"]["samples_per_second"], 100)
+            self.assertIsNone(report["b"]["tokens_per_second"])
+            self.assertEqual(report["observed_throughput_change_pct"], 100)
+            self.assertAlmostEqual(report["b"]["device_hours_per_million_samples"],
+                                   facts()["b"]["devices"] * 1e6 / 360000)
+            self.assertIn("全局有效样本/s", run(*params).stdout)
+            html = run(*params, "--html")
+            self.assertEqual(html.returncode, 0, html.stderr)
+            self.assertIn("每百万有效样本卡时", html.stdout)
+            self.assertNotIn("每百万有效 token 卡时", html.stdout)
+
+    def test_explicit_choice_does_not_hide_other_differences(self):
+        a, b = series(1), series(1)
+        a[0]["effective_samples"] = 10
+        b[0]["effective_samples"] = 8
+        with self.assertRaises(ValueError):
+            compare(a, b, facts())
+        result = compare(a, b, facts(), work_unit="tokens")
+        self.assertEqual(result["comparability"]["state"], "not_comparable")
+        self.assertIn("effective_samples", result["comparability"]["conflicts"])
+        del b[0]["effective_tokens"]
+        del a[0]["effective_samples"]
+        with self.assertRaises(ValueError):
+            compare(a, b, facts())
+        self.assertIsNone(compare(a, b, facts(), work_unit="samples")["observed_throughput_change_pct"])
+
+    def test_missing_quantity_and_fixed_sample_count(self):
+        a, b = series(1), series(1)
+        for rows in (a, b):
+            del rows[0]["effective_tokens"]
+        r = compare(a, b, facts())
+        self.assertIsNone(r["work_unit"])
+        self.assertIn("work_amount", r["comparability"]["missing"])
+        config = facts()
+        for side in ("a", "b"):
+            config[side]["samples_per_update"] = 80
+        self.assertEqual(compare(a, b, config)["a"]["samples_per_second"], 8)
+        b[0]["effective_samples"] = 100
+        with self.assertRaises(ValueError):
+            compare(a, b, config)
+
+
 if __name__ == "__main__":
     unittest.main()

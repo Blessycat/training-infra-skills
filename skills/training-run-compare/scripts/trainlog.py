@@ -10,17 +10,17 @@ ANSI = re.compile(r"(?:\x1b|␛)\[[0-9;?]*[A-Za-z]")
 # A comma separator inside a number must introduce a group of three digits.
 NUMBER = r"[+-]?(?:(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?|[+-]?(?:nan|inf(?:inity)?)"
 FIELD = re.compile(
-    r"(?<![\w.])(step|attempt|rank|loss|grad_norm|tps|memory|effective_tokens|"
+    r"(?<![\w.])(step|attempt|rank|loss|grad_norm|tps|memory|effective_tokens|effective_samples|"
     r"elapsed_time_per_step|seconds)\s*[:=]\s*"
     r"(" + NUMBER + r")\s*(GiB|ms|s)?(?=$|[\s,;|)()\]％%])(?!,\d)",
     re.I,
 )
 RANK = re.compile(r"\[\s*rank\s*[:=]?\s*(\d+)\s*\]", re.I)
 STEP = re.compile(r"(?<!\w)step\s*[:=]", re.I)
-METRIC = re.compile(r"\b(loss|grad_norm|tps|memory|effective_tokens|seconds|elapsed_time_per_step)\s*[:=]", re.I)
+METRIC = re.compile(r"\b(loss|grad_norm|tps|memory|effective_tokens|effective_samples|seconds|elapsed_time_per_step)\s*[:=]", re.I)
 PHASE = re.compile(r"\bphase\s*[:=]\s*(\w+)", re.I)
 KEYS = {"step", "rank", "attempt", "phase", "loss", "grad_norm", "memory_gib",
-        "seconds", "effective_tokens", "tps"}
+        "seconds", "effective_tokens", "effective_samples", "tps"}
 PHASES = {"warmup", "steady", "checkpoint", "other"}
 
 
@@ -46,7 +46,7 @@ def checked(row):
     for key, val in list(row.items()):
         if key == "phase":
             continue
-        if key in {"rank", "step", "attempt", "effective_tokens"}:
+        if key in {"rank", "step", "attempt", "effective_tokens", "effective_samples"}:
             if type(val) is not int or val < 0:
                 raise ValueError(f"{key} 应为非负整数")
             continue
@@ -80,7 +80,7 @@ def text_fields(line):
             raise ValueError(f"{key} 不接受单位 {unit}")
         if key in fields:
             raise ValueError(f"同一行重复字段 {key}")
-        if key in {"step", "rank", "attempt", "effective_tokens"}:
+        if key in {"step", "rank", "attempt", "effective_tokens", "effective_samples"}:
             fields[key] = int(value)
         else:
             fields[key] = float(value) / (1000 if unit == "ms" else 1)

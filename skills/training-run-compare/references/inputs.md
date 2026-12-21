@@ -7,6 +7,14 @@ S=skills/training-run-compare
 python3 "$S/scripts/compare.py" "$S/examples/base.txt" "$S/examples/candidate.txt"
 ```
 
+## 工作量单位
+
+`effective_samples` 和 `effective_tokens` 为可选的非负整数，分别表示本次更新在全局实际消费的有效样本数和有效 token 数。两侧使用相同单位。文本和 JSONL 均可携带这些字段。
+
+只有一种计量单位时自动选择。同时存在两种单位时，使用 `--work-unit samples` 或 `--work-unit tokens` 选定主要吞吐指标。两侧单位不同或任一侧没有选定单位时不能计算吞吐变化。两种指标都存在时，额外计数的差异和缺失仍列在可比性检查中。
+
+JSON 输出的 `work_unit` 声明主要单位。统计分别存于 `samples_per_second`、`tokens_per_second` 和对应的 `device_hours_per_million_samples`、`device_hours_per_million_tokens`。无记录时对应值为 `null`。
+
 ## 普通文本
 
 支持一行一个优化器更新的 TorchTitan 风格日志，含 ANSI 颜色、科学计数和千位分隔。最小例子为 `step: 30 loss: 2.1`。可用字段如下。
@@ -42,6 +50,6 @@ python3 "$S/scripts/compare.py" "$S/examples/base.txt" "$S/examples/candidate.tx
 | `workload` | 标识对比中的数据版本、采样范围、工作量和目标定义。应能追溯到原始批次 |
 | `precision`、`controls` | 精度和其余受控条件。包括起点、配置、数据处理和软件环境，扣除本次唯一实验变量 |
 | `path_verified` | 用调用计数、运行日志或 trace 确认目标路径实际执行后才填 true。已经发现回退时填 false |
-| `tokens_per_update` | 仅在每一步已核实为同样的正整数时填写。与日志逐步记录冲突会失败 |
+| `samples_per_update`、`tokens_per_update` | 仅在每一步已核实为同样的正整数时填写。与日志逐步记录冲突会失败 |
 
 顶层 `min_gain_pct` 用百分数表示，例如 5 代表至少提高 5%。`loss_atol` 和 `grad_norm_atol` 为有限非负绝对容差。`memory_limit_gib` 为候选记录的显存上限。按实验事先约定，未指定就不判该项通过。

@@ -74,7 +74,7 @@ def document(r):
     table = "".join("<tr>" + "".join(f"<td>{escape(v)}</td>" for v in row) + "</tr>" for row in observed(r))
     plots = "".join(chart(r["pairs"], key, label) for key, label in [
         ("loss", "Loss"), ("grad_norm", "梯度范数"), ("seconds", "步时 · 秒"),
-        ("effective_tokens", "有效 token"), ("tps", "日志 tps"), ("memory_gib", "显存 · GiB")])
+        ("effective_tokens", "有效 token"), ("effective_samples", "有效样本"), ("tps", "日志 tps"), ("memory_gib", "显存 · GiB")])
     proof = r["comparability"]["state"]
     notes = "".join(f"<p>{escape(line)}</p>" for line in info[2:])
     steps = len(r["window"]["common"])
