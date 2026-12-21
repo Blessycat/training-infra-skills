@@ -42,3 +42,19 @@ class KernelHotspotsTests(unittest.TestCase):
         path = EXAMPLE / "kernels.json"
         self.assertEqual(self.invoke(path, "--device", 0, "--window-us", 70, 90)["shared_us"], 20)
         self.invoke(path, "--device", 1, code=2)
+
+    def test_streamed_gzip_fractional_timestamps_and_truncation(self):
+        import gzip
+        p = self.tmp / "chunked.json.gz"
+        payload = json.loads((EXAMPLE / "kernels.json").read_text())
+        for record in payload["traceEvents"]:
+            record["ts"] += 0.125
+        payload["traceEvents"].insert(0, {"name": "context", "args": {"padding": "x" * 310000}})
+        raw = json.dumps(payload).encode()
+        p.write_bytes(gzip.compress(raw))
+        result = self.invoke(p, "--device", 0)
+        self.assertEqual(result["covered_us"], 130)
+        p.write_bytes(gzip.compress(raw[:-1]))
+        self.invoke(p, "--device", 0, code=2)
+        p.write_bytes(gzip.compress(raw)[:-6])
+        self.invoke(p, "--device", 0, code=2)

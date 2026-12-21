@@ -46,3 +46,14 @@ class RankSkewTests(unittest.TestCase):
     def test_reused_file(self):
         self.invoke(f"0={EXAMPLE / 'r0.csv'}", f"1={EXAMPLE / 'r0.csv'}",
                     "--ranks", "0,1,2", "--min-extra-us", 1, "--min-steps", 2, code=2)
+
+    def test_leave_one_out_for_ties_and_even_odd_counts(self):
+        from statistics import median
+        for size in (3, 4, 5, 7, 8, 16, 63, 128):
+            rows = {k * 7: (k * 3) % 11 for k in range(size)}
+            broad = target.peer_medians(rows)
+            exact = {r: median(v for s, v in rows.items() if r != s) for r in rows}
+            self.assertEqual(broad, exact)
+        many = target.peer_medians({i: i for i in range(8192)})
+        self.assertEqual(many[0], 4096)
+        self.assertEqual(many[8191], 4095)

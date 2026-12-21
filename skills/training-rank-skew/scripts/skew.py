@@ -5,7 +5,6 @@ from pathlib import Path
 import sys
 import csv
 import math
-from statistics import median
 
 
 COLUMNS = ("Computing", "Communication(Not Overlapped)", "Free")
@@ -39,6 +38,21 @@ def read_csv(path):
     return rows
 
 
+def peer_medians(values):
+    """All leave-one-out medians with one sort. Ties retain their original positions."""
+    n = len(values)
+    if n < 3:
+        raise ValueError("参照组需要至少三个观测")
+    ordered = sorted((value, rank) for rank, value in values.items())
+    lo, hi = (n - 2) // 2, (n - 1) // 2
+    result = {}
+    for position, (_, rank) in enumerate(ordered):
+        left = ordered[lo + int(position <= lo)][0]
+        right = ordered[hi + int(position <= hi)][0]
+        result[rank] = left + (right - left) / 2
+    return result
+
+
 def analyze(args):
     ranks = [int(v) for v in args.ranks.split(",")]
     if min(ranks) < 0 or len(set(ranks)) != len(ranks) or len(ranks) < 3:
@@ -60,10 +74,10 @@ def analyze(args):
             skipped.append(dict(step=step, missing=missing))
             continue
         complete.append(step)
+        reference = [peer_medians({r: exports[r][step][i] for r in ranks}) for i in range(len(COLUMNS))]
         for rank in sorted(ranks):
             current = exports[rank][step]
-            others = [exports[r][step] for r in ranks if r != rank]
-            comp, comm, free = [v - median(col) for v, col in zip(current, zip(*others))]
+            comp, comm, free = [v - ref[rank] for v, ref in zip(current, reference)]
             deltas.append(dict(rank=rank, step=step, compute_us=comp, exposed_us=comm, free_us=free))
             if comp >= args.min_extra_us:
                 hits.setdefault((rank, "compute"), []).append(step)

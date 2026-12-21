@@ -18,9 +18,11 @@ python3 "$S/scripts/loader.py" "$S/examples/input.json"
 
 支持 Chrome Trace JSON 或 gzip 完整事件，时间单位微秒。多个训练线程时用 `--pid` 和 `--tid` 选择。缺少 `ProfilerStep#N` 边界时先核对采集。
 
+按事件流式读取，保留匹配的区间和原事件序号。单个 JSON 项最多 32 Mi 字符。文件损坏或截断时不输出半份报告。
+
 ## 怎么分析
 
-1. 只看和 ProfilerStep 相同 PID、TID 上的 `enumerate(DataLoader)` 或含 DataLoader 与 __next__ 的区间。
+1. 只看和 ProfilerStep 相同 PID、TID 上的 `enumerate(DataLoader)` 或含 DataLoader 与 `__next__` 的区间。
 2. 把跨步调用裁到每一步内，同一步的嵌套或交叠调用先取并集。只有无命中记录时保持未知。
 3. 看最长取数段的原事件索引。与相同时间基准的设备轨道、预取队列、CPU 和存储指标交叉核对。
 

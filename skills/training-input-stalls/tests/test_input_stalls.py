@@ -43,3 +43,19 @@ class InputStallsTests(unittest.TestCase):
         rows[1]["tid"] = 2
         p.write_text(json.dumps(rows))
         self.invoke(p, code=2)
+
+    def test_streamed_gzip_fractional_timestamps_and_truncation(self):
+        import gzip
+        p = self.tmp / "chunked.json.gz"
+        payload = json.loads((EXAMPLE / "input.json").read_text())
+        for record in payload["traceEvents"]:
+            record["ts"] += 0.125
+        payload["traceEvents"].insert(0, {"name": "context", "args": {"padding": "x" * 310000}})
+        raw = json.dumps(payload).encode()
+        p.write_bytes(gzip.compress(raw))
+        result = self.invoke(p)
+        self.assertEqual(result["longest"]["host_next_us"], 400)
+        p.write_bytes(gzip.compress(raw[:-1]))
+        self.invoke(p, code=2)
+        p.write_bytes(gzip.compress(raw)[:-6])
+        self.invoke(p, code=2)

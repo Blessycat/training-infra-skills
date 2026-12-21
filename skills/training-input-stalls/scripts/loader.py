@@ -4,6 +4,9 @@ import json
 from pathlib import Path
 import sys
 import gzip
+import zlib
+from decimal import Decimal, DecimalException
+from trace_stream import Reader
 import math
 import re
 from bisect import bisect_right
@@ -12,19 +15,16 @@ from bisect import bisect_right
 def events(path):
     opener = gzip.open if path.suffix.lower() == ".gz" else open
     with opener(path, "rt", encoding="utf-8-sig") as f:
-        data = json.load(f)
-    items = data.get("traceEvents") if isinstance(data, dict) else data
-    if not isinstance(items, list):
-        raise ValueError("需要 Chrome Trace 事件列表或 traceEvents")
-    for index, event in enumerate(items):
-        if not isinstance(event, dict):
-            raise ValueError(f"事件 {index} 不是对象")
-        if event.get("ph") == "X" and isinstance(event.get("name"), str):
-            yield index, event
+        for index, event in enumerate(Reader(f).events()):
+            if event.get("ph") == "X" and isinstance(event.get("name"), str):
+                yield index, event
 
 
 def span(event):
     t, d = event.get("ts"), event.get("dur")
+    # The shared trace reader keeps fractional JSON times as Decimal.
+    t = float(t) if isinstance(t, Decimal) else t
+    d = float(d) if isinstance(d, Decimal) else d
     if not all(type(x) in (float, int) and math.isfinite(x) for x in (t, d)) or d < 0 or not math.isfinite(t + d):
         raise ValueError("ts 或 dur 无效，需使用微秒")
     return t, t + d
@@ -100,7 +100,7 @@ def main():
             print(result["summary"])
             for note in result.get("details", []):
                 print(f"- {note}")
-    except (ValueError, OSError, OverflowError, RecursionError) as exc:
+    except (ValueError, OSError, EOFError, zlib.error, OverflowError, DecimalException, RecursionError) as exc:
         print(f"输入无法使用　{exc}", file=sys.stderr)
         return 2
     return 0

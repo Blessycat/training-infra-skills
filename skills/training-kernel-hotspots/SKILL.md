@@ -18,6 +18,8 @@ python3 "$S/scripts/kernels.py" "$S/examples/kernels.json" --device 0
 
 支持 JSON 或 gzip，必须有 `ph=X`、`cat=kernel`、`args.device`。`--window-us START END` 按 Trace 的绝对微秒选左闭右开窗口。单次、单进程导出，切勿拼接多个设备编号相同的作业。
 
+按事件流式读取，保留匹配的区间和原事件序号。单个 JSON 项最多 32 Mi 字符。文件损坏或截断时不输出半份报告。
+
 ## 怎么分析
 
 1. 按设备过滤、裁剪事件。分别计算每个完整内核名的累计时长与并集时长。
