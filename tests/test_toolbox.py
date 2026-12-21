@@ -48,7 +48,7 @@ class Installation(unittest.TestCase):
                     with self.subTest(file=path, link=link):
                         self.assertTrue(target.exists())
                         target.relative_to(ROOT)
-                        if folder == "skills":
+                        if folder == "skills" and path.parent != SKILLS:
                             # An individual skill must survive a directory-only install.
                             name = path.relative_to(SKILLS).parts[0]
                             target.relative_to(SKILLS / name)

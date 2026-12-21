@@ -34,7 +34,33 @@ ASCEND_PROFILER_OUTPUT/
 runs/
 checkpoints/
 wandb/
-# Explicitly allow the three hand-written synthetic input files.
+# Explicitly allow reviewed synthetic inputs and the routing table (exact paths only).
 !skills/training-preflight/examples/slots.json
 !skills/training-run-compare/examples/facts.json
 !skills/training-run-compare/examples/controlled.json
+!skills/training-change-review/examples/evidence.json
+!skills/training-checkpoint-audit/examples/model.safetensors.index.json
+!skills/training-collective-check/examples/r0.json
+!skills/training-collective-check/examples/r1.json
+!skills/training-goodput/examples/segments.csv
+!skills/training-input-stalls/examples/input.json
+!skills/training-kernel-hotspots/examples/kernels.json
+!skills/training-loss-spike/examples/metrics.csv
+!skills/training-memory-snapshot/examples/memory.json
+!skills/training-moe-balance/examples/router.csv
+!skills/training-nccl-sweep/examples/after.json
+!skills/training-nccl-sweep/examples/before.json
+!skills/training-numerics-diff/examples/new.jsonl
+!skills/training-numerics-diff/examples/ref.jsonl
+!skills/training-packing-check/examples/packs.jsonl
+!skills/training-rank-skew/examples/r0.csv
+!skills/training-rank-skew/examples/r1.csv
+!skills/training-rank-skew/examples/r2.csv
+!skills/training-resume-check/examples/continuous.json
+!skills/training-resume-check/examples/resumed.json
+!skills/training-rl-rollout-audit/examples/events.jsonl
+!skills/training-sample-audit/examples/a.jsonl
+!skills/training-sample-audit/examples/b.jsonl
+!skills/training-scaling/examples/sweep.csv
+!skills/training-triage/examples/scenarios.json
+!skills/training-triage/references/routes.json
