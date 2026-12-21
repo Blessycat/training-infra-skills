@@ -12,18 +12,18 @@
       "name": "training-preflight",
       "domain": "launch",
       "title": "训练启动检查",
-      "kind": "工程目录、启动脚本、训练配置与调度记录",
+      "kind": "工程目录、启动脚本、配方、sacct 和短训日志",
       "entry": "scripts/project.py",
       "demo": {
-        "path": "examples/demo.py",
-        "args": ""
+        "path": "scripts/project.py",
+        "args": "\"$S/examples/inspect.sh\" --log \"$S/examples/train.txt\" --devices-per-node 8"
       }
     },
     {
       "name": "safetensors-checkpoint-audit",
       "domain": "launch",
       "title": "Safetensors 权重检查",
-      "kind": "模型目录、分片索引或单个权重文件",
+      "kind": "Safetensors 模型目录、分片索引或权重文件",
       "entry": "scripts/shards.py",
       "demo": {
         "path": "scripts/shards.py",
@@ -34,7 +34,7 @@
       "name": "training-failure-triage",
       "domain": "reliability",
       "title": "训练故障排查",
-      "kind": "进程日志、torchrun 目录与 Flight Recorder",
+      "kind": "多进程日志、torchrun 目录、Flight Recorder",
       "entry": "scripts/incident.py",
       "demo": {
         "path": "scripts/incident.py",
@@ -45,22 +45,22 @@
       "name": "training-resume-check",
       "domain": "reliability",
       "title": "断点续训核验",
-      "kind": "Checkpoint、训练状态与恢复日志",
+      "kind": "PyTorch、DCP、Trainer Checkpoint 或恢复日志",
       "entry": "scripts/check.py",
       "demo": {
         "path": "scripts/check.py",
-        "args": "\"$S/examples/continuous.json\" \"$S/examples/resumed.json\""
+        "args": "\"$S/examples/continuous.txt\" \"$S/examples/restarted.txt\" --boundary 300"
       }
     },
     {
       "name": "training-numerics-debug",
       "domain": "correctness",
       "title": "训练数值排查",
-      "kind": "训练日志、指标历史与逐层张量采样",
+      "kind": "训练日志、指标历史、PyTorch 张量采样",
       "entry": "scripts/debug.py",
       "demo": {
         "path": "scripts/debug.py",
-        "args": "\"$S/examples/metrics.csv\" --metric grad_norm --history 3 --factor 4"
+        "args": "\"$S/examples/train.txt\" --metric grad_norm --history 3 --factor 4"
       }
     },
     {
@@ -78,7 +78,7 @@
       "name": "training-rank-skew",
       "domain": "performance",
       "title": "跨 Rank 性能分析",
-      "kind": "多进程日志、Ascend 采集与 MoE 路由统计",
+      "kind": "多进程日志、Ascend 导出、Kineto Trace、MoE 计数",
       "entry": "scripts/ranks.py",
       "demo": {
         "path": "scripts/ranks.py",
@@ -100,7 +100,7 @@
       "name": "training-memory-analysis",
       "domain": "performance",
       "title": "训练显存分析",
-      "kind": "分配器快照与 OOM 日志",
+      "kind": "CUDA 分配器快照、OOM 日志",
       "entry": "scripts/inspect_memory.py",
       "demo": {
         "path": "scripts/inspect_memory.py",
@@ -115,14 +115,14 @@
       "entry": "scripts/sweep.py",
       "demo": {
         "path": "scripts/sweep.py",
-        "args": "\"$S/examples/before.json\" \"$S/examples/after.json\""
+        "args": "\"$S/examples/measure.txt\""
       }
     },
     {
       "name": "training-run-compare",
       "domain": "experiments",
       "title": "训练实验对比",
-      "kind": "两轮训练日志或多种设备规模的运行记录",
+      "kind": "两次训练或多种设备规模的运行日志",
       "entry": "scripts/experiment.py",
       "demo": {
         "path": "scripts/experiment.py",

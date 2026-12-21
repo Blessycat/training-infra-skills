@@ -1,0 +1,3 @@
+[rank0] step: 300 loss: 2.032 lr: 0.0001 consumed samples: 19200
+[rank0] step: 301 loss: 2.010 lr: 0.0001 consumed samples: 19264
+[rank0] step: 302 loss: 1.962 lr: 0.0001 consumed samples: 19328

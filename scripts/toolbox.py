@@ -49,7 +49,8 @@ def show_catalog(args):
             records[-1]["entry"] = item["entry"]
     label = "msagent" if external else "native"
     summary = f"{label} 共 {len(records)} 项"
-    details = [f"{s['name']}　{s['title']}　{s['kind']}　{s['availability']}" for s in records]
+    details = [f"{s['name']}　{s['title']}　{s['kind']}　{s['availability']}" if external else
+               f"{s['domain']}　{s['name']}　{s['title']}　{s['kind']}" for s in records]
     if args.json:
         print(json.dumps(dict(schema="training-infra-skills/catalog/v1", summary=summary,
                               details=details, records=records), ensure_ascii=False, indent=2))

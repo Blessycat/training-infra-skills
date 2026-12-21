@@ -1,0 +1,5 @@
+[rank0] step: 5 loss: 2.07 grad_norm: 0.66 lr: 0.0001
+[rank0] step: 6 loss: 1.99 grad_norm: 0.72 lr: 0.0001
+[rank0] step: 7 loss: 1.98 grad_norm: 0.71 lr: 0.0001
+[rank0] step: 8 loss: 2.15 grad_norm: 5.21 lr: 0.0001
+[rank0] step: 9 loss: nan grad_norm: inf lr: 0.0001 skipped_updates: 1

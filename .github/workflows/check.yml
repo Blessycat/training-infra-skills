@@ -1,4 +1,4 @@
-name: Offline training skill tests
+name: Training infrastructure skill tests
 
 on:
   push:
