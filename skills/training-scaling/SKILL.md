@@ -28,6 +28,6 @@ python3 "$S/scripts/scaling.py" "$S/examples/sweep.csv" --mode strong --base 8
 
 加卡后总吞吐增加不代表单位成本降低。输入只有一个重复时不报告显著性。改变配方、有效批量语义或硬件时单列结果。
 
-出现扩展拐点时，继续查输入供给、通信序列或专家负载。
+扩展效率明显变化时，对比相邻规模的每进程工作量、输入等待、计算与通信耗时，并核实并行分组和设备拓扑是否改变。
 
 参考 [MegaScale 的大规模训练实践](https://www.usenix.org/conference/nsdi24/presentation/jiang-ziheng)

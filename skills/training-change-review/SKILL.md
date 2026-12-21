@@ -28,6 +28,6 @@ python3 "$S/scripts/review.py" "$S/examples/change.diff" --revision demo-v2 --cl
 
 输出启发式风险项及待补清单。通过标记是材料中的申报，评审人还要查证实际结果。未知文件不会自动放行，脚本不决定合入。
 
-数据变动交给 `training-sample-audit`，保存路径用 `training-resume-check`，计算逻辑用 `training-numerics-diff`，吞吐声明用 `training-run-compare`。
+按改动范围选择检查。采样策略变更核对消费记录，批次组装变更检查输入与目标，保存恢复变更核实状态与下一次更新。计算逻辑变更需要同输入的数值对照，吞吐声明需要受控实验。
 
 参考 [TorchTitan-NPU 开发测试评审](https://github.com/cann-framework/torchtitan-npu/blob/d658d78ee900f62f73255f75e302ee9eedc50ac1/.agents/skills/developer-tests-review/SKILL.md) · [内核数值验证](https://github.com/pytorch/torchtitan/blob/78e711b483c3bdd2085d59c6f399cd03500f328e/.claude/skills/kernel-numerics-verifier/SKILL.md)

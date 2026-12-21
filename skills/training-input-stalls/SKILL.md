@@ -30,6 +30,6 @@ python3 "$S/scripts/loader.py" "$S/examples/input.json"
 
 取数区间包含反序列化、同步和数据处理等时间。其他线程的读盘和设备执行可能重叠，不直接承诺可节省时长。
 
-若主线程很快但设备仍有长空档，可用 `fsdp2-profile-analysis` 或主机调度专项继续查。
+若取数调用较短而设备仍有长空档，对齐同一窗口的主机调度、任务提交、数据传输、同步和设备执行记录，确认空档对应的等待位置。
 
 参考 [PyTorch profiler](https://docs.pytorch.org/docs/main/profiler.html) · [ascend-schedule-analysis](https://github.com/Ascend/msagent/blob/9ffb1c767b3147cd6e4c5525143ee602dd0438e4/skills/profiler/ascend-schedule-analysis/SKILL.md)

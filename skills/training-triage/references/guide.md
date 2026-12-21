@@ -1,18 +1,17 @@
-# 先用材料排除不合适的工具
+# 工具选择与输入识别
 
-```bash
-S=skills/training-triage
-python3 "$S/scripts/route.py" --catalog native --domain performance
-python3 "$S/scripts/route.py" "训练全都超时" --kind rank-logs
-python3 "$S/scripts/route.py" "训练全都超时" --kind flight-recorder
-python3 "$S/scripts/route.py" "哪个 Rank 先出现 NaN" --kind msprobe-dump
-python3 "$S/scripts/route.py" --catalog msagent --msagent-root .msagent/skills
-```
+`--domain` 限定工具领域。`--kind` 声明输入类型。`--artifact` 只检查普通文件的前 64 KiB，不执行脚本或解析完整采集。文件特征和声明冲突时先检查类型。识别不到格式时可以按任务描述筛选，仍需核对输入要求。
 
-最后一条仅在已有该目录时使用。识别三种布局，分别为项目下的 `skills/领域/名称/SKILL.md`、目录下的 `领域/名称/SKILL.md` 和 `名称/SKILL.md`。仅查看文件开头的名称。清单与来源见 [routes.json](routes.json)。
+## 任务与输入
 
-- 只有超时日志时先看进程内的异常顺序。缺失转储会限制能否检查集体调用。
-- 一份 PyTorch Trace 同时适合取数、内核和 FSDP。只给 `--kind trace` 时请说明要查哪一种。
-- 只有 `trend.db` 但未提出梯度尖刺问题时，不自动委派尖刺分析。
-- `--kind` 表示文件类型，不代表文件完整。仅凭目录名、文件名或短语不能证明故障原因。
-- 单独安装此入口时，目录仍会列出全部本仓能力。`bundled` 表示代码随仓库提供，不表示已安装到当前 Agent。
+- 同一份记录可能包含多组字段。JSONL 数据优先使用首条完整记录中与任务匹配的字段组合。多个检查均适用且没有明确目标时，保留未决状态。
+- 样本消费需要更新和 ID 或计数。批次结构检查以实际字段和批量轴为准。具备序列边界字段只说明有边界记录。检查文档间预测还需确认训练目标和移位约定。
+- `trace` 只描述采集格式。迭代器事件、设备内核和框架模块标记分别支撑不同检查。选择逐层通信分析需要确认并行实现、模块标记和设备事件。
+- 通信超时可以从进程日志检查异常顺序。核对集合调用还需要相应进程组的转储。指标曲线只能定位到观测点，算子归因需要对应的执行记录。
+- 规则按名称、字段和关键词筛选，无法识别全部自然语言含义。`recommended` 为空时依据缺失的输入和实际目标补充信息。返回的 `action` 是当前核查项。工具之间没有固定执行顺序。
+
+## 外部工具
+
+`--catalog msagent` 列出[上游清单](routes.json)。`--msagent-root` 可指向已有安装目录，支持 `skills/领域/名称/SKILL.md`、`领域/名称/SKILL.md` 和 `名称/SKILL.md` 三种布局。
+
+`metadata_found` 表示文件头名称相符。依赖、设备、权限和版本需单独核对。`bundled` 表示工具随本仓提供，单独安装入口时仍可查看完整目录。

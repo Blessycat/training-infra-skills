@@ -1,57 +1,34 @@
-# 换了一个专家计算实现，是否值得保留？
+# 训练实验设计与验收
 
-先写下想验证的变化，例如“只切换融合专家实现，其他条件固定，每百万有效 token 少用 5% 卡时”。这和“吞吐增加 5%”是两种目标。固定卡数时，成本降低 5% 需要吞吐增加约 5.2632%。
+一次实验需要说明改变了什么、哪些条件保持一致、采用什么指标，以及达到什么标准才接受结果。区分稳态训练速度、整轮交付成本和数值正确性。各项指标独立判定。
 
-## 1. 留下能使两轮可比的材料
+## 1. 记录实验条件
 
-使用 [training-preflight](../skills/training-preflight/SKILL.md)。保存展开后的两份配置、代码版本、设备拓扑、训练起点、精度、数据顺序和有效监督统计。核实[路由与每张卡的负载](../skills/training-moe-balance/SKILL.md)、专家数、容量策略、丢弃和[打包标签](../skills/training-packing-check/SKILL.md)。假如切换内核时也改了路由策略，需要分成两次实验。
+保存基线和候选运行的代码版本、生效配置、数据版本、训练起点、设备与并行规模、精度策略和计时范围。标出本次改变的变量、允许的数值误差和资源预算。多项改动同时发生时，只能评估组合效果。
 
-用独立的短训检查每个 DP 分片都有真实监督、参数发生更新、目标算子确实执行。开关置位只能说明选择意图。用户尚未要求执行时，给出需要补的最小记录即可。
+用 [training-preflight](../skills/training-preflight/SKILL.md) 核对配置与更新规则。记录实际执行路径和一次完整更新，分开注明配置值与运行时观测。
 
-## 2. 先问工作量，再问时间
+## 2. 核对实际工作量
 
-用 [training-run-compare](../skills/training-run-compare/SKILL.md) 对齐同一区间的已提交更新。先检查 `window.only_a`、`window.only_b` 和 `streams`，再看 `comparability`。一边中途重启时先分开尝试，保留失败重算成本，不把它们混入稳态。
+- 先统一两侧的计量单位、统计范围和更新边界。区分全局与单进程、微批与一次参数更新、读取与有效提交。
+- 需要确认样本覆盖或次数时，用 [training-sample-audit](../skills/training-sample-audit/SKILL.md) 核对消费记录和采样策略。只有数量时，无法判断两侧是否使用相同样本。
+- 输入或目标发生变化时，用 [training-batch-check](../skills/training-batch-check/SKILL.md) 核对字段、批量维度和损失实际使用的目标。任务特有的检查依据当前模型和数据处理约定选取。
 
-| 观察 | 先做什么 | 什么时候停 |
+## 3. 比较运行记录
+
+用 [training-run-compare](../skills/training-run-compare/SKILL.md) 分开处理重启、预热、评估、保存和稳态训练。先看两侧的运行尝试、共同更新和单侧缺失，再比较耗时、吞吐和资源用量。两侧同时记录样本和 token 时，用 `--work-unit` 指定评估单位。缺少工作量时只报告可比较的观测。
+
+| 评估目标 | 所需证据 | 结论范围 |
 | --- | --- | --- |
-| 步时短了，监督量也变了 | 核对[样本消费](../skills/training-sample-audit/SKILL.md)、过滤、打包和 loss mask | 固定样本前，不能归因给内核 |
-| loss 分叉 | 查起始权重、下一批样本、梯度累积和随机性 | 输入不同就先查数据路径，见[排查顺序](recovery.md) |
-| 吞吐目标满足，显存证据不足 | 补与预算同口径的全卡峰值 | 保留吞吐结果，不能宣布整个改动验收通过 |
-| 通信疑似拖慢更新 | 找运行尝试、Rank、采集窗口和同步标记 | 找不到对应窗口时不继续推断具体层 |
+| 数值稳定性 | 相同起点、可比输入、指标定义、有效更新和容差 | [标量检查](../skills/training-loss-spike/SKILL.md)定位异常记录。具备同一输入和状态的切片时再做[逐层对照](../skills/training-numerics-diff/SKILL.md) |
+| 稳态性能 | 计时窗口、全局工作量和路径执行记录 | 仅比较同口径的稳定区间，结合独立重复的波动判断收益 |
+| 资源成本 | 完整资源占用区间、有效提交与重算量 | [整轮成本](../skills/training-goodput/SKILL.md)包含启动、保存和重试开销。不同规模的结果另按[扩展效率](../skills/training-scaling/SKILL.md)核对 |
+| 性能归因 | 同一次运行的更新编号、进程、设备、采集事件和时间映射 | 在对应窗口核对主机、设备与同步事件。缺少映射时独立报告采集结果 |
 
-### 把同一个对比结果交给梯度检查
+对比报告的 `pairs` 可交给标量检查，需指定分析侧和指标。它只包含共同窗口。排查全部异常时使用原始指标记录。
 
-```bash
-A=skills/training-run-compare
-OUT=$(mktemp -d) &&
-python3 "$A/scripts/compare.py" "$A/examples/base.txt" "$A/examples/candidate.txt" \
-  --facts "$A/examples/facts.json" --json > "$OUT/pair.json" &&
-python3 skills/training-loss-spike/scripts/spikes.py "$OUT/pair.json" \
-  --side b --metric grad_norm --history 1 --factor 3
-```
+## 4. 整理验收结果
 
-这里只用一条历史观测演示字段交接。真实实验要按正常波动选窗口和阈值。[尖刺工具](../skills/training-loss-spike/SKILL.md)只读两轮共同窗口。若要查所有步和单边异常，另给完整指标 CSV。
+逐项列出基线、候选、差异、判定标准、观测范围和证据位置。注明未验证的条件及其影响。涉及代码变更时，将当前版本的测试、实际执行记录和回退验证交给[变更评审](../skills/training-change-review/SKILL.md)。
 
-## 3. 查采集时交接原始位置
-
-```text
-实验 B，第 2 次启动，Rank 0，优化器更新 70 至 72。
-可疑现象是实际吞吐低于目标，样本顺序与监督量一致，已确认新调用出现。
-原始位置是该次运行的日志行、配置标识和设备采集。
-先验证更新与 profiler Step 的关联，再查通信和计算的变化。
-```
-
-用 [FSDP2 的整步对比](../skills/fsdp2-profile-analysis/references/commands.md) 对齐真实存在的采集窗口。若定位到某层 AllGather，核实预取标记、拷出和需求点。若指向 AllToAllV，先看同一通信组的各个 Rank 到达时间、收发量及专家负载，不能仅凭通信名断言具体并行策略。
-
-改动后只改变一个变量，回到步骤 2。想合入时同时交付真实路径命中、数值、吞吐、显存和关闭开关后的回退行为。若声称节约端到端成本，补上[整轮保存、启动和重试开销](../skills/training-goodput/SKILL.md)。改变卡数另看[强弱扩展](../skills/training-scaling/SKILL.md)。
-
-## 可复现的反例
-
-```bash
-python3 examples/walkthrough.py
-python3 examples/walkthrough.py --without-map
-```
-
-本例同时构造作业墙钟和 Rank 0 的设备采集。三次更新各有 10,000 个有效 token，墙钟从每次 120 ms 缩短到 110 ms，吞吐提高约 9.09%。Rank 0 的 Stage 配对差中位数为 −2 ms，变化在 Free，未被计算覆盖的通信没有减少。单卡的 2 ms 不能直接解释整轮的 10 ms。
-
-第二条命令保留相同日志，但去掉合成的同步记录。工具只能给出吞吐变化。真实采集不能沿用示例里的映射。
+[合成数据回归脚本](../examples/walkthrough.py)

@@ -22,12 +22,12 @@ python3 "$S/scripts/skew.py" 0="$S/examples/r0.csv" 1="$S/examples/r1.csv" 2="$S
 
 1. 按 Step 配对，缺 Rank 的步单列。每个文件只能有一个设备。核对 Computing、Communication(Not Overlapped)、Free 之和与 Stage 加 Bubble 一致。
 2. 逐步用同组其他 Rank 的中位数作参照。记录计算超出阈值的步，以及空闲超出阈值且计算和未掩盖通信都更短的步。
-3. 分类型看命中次数。样例中 Rank 2 在 Step 10 和 12 空闲偏长。查主机下发、取数和同步事件的时间戳，核对是不是晚到。
+3. 分类型看命中次数。结合取数、任务下发和同步事件的时间戳核对各进程到达同一阶段的先后。
 
 ## 交付与限制
 
 给出对照范围、缺步、逐步差值和反复命中的 Rank。相同模式可能由不同原因造成。按组对照无法识别全组都慢或多数组员同时异常，Step 数字相同也不能证明是同一次更新。
 
-先把目标 Rank、异常 Step 和邻近正常步交给 `fsdp2-profile-analysis`。有集群全量采集时可继续用 msagent 查下发 API 与算子统计。
+将目标 Rank 的异常步与相邻正常步对照，核实各自的输入量、主机下发时间、设备执行区间和同步位置。跨进程比较需要确认时钟与训练阶段可比。
 
 参考 [ascend-cluster-fast-slow-rank-detector](https://github.com/Ascend/msagent/blob/9ffb1c767b3147cd6e4c5525143ee602dd0438e4/skills/profiler/ascend-cluster-fast-slow-rank-detector/SKILL.md)
