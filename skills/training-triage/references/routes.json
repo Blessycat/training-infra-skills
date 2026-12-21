@@ -1,0 +1,987 @@
+{
+  "version": 1,
+  "domains": {
+    "navigation": "选工具",
+    "launch": "开跑与资源",
+    "data": "样本与 RL 数据",
+    "correctness": "数值与收敛",
+    "reliability": "故障与续训",
+    "performance": "性能与集群",
+    "experiments": "实验与合入"
+  },
+  "msagent_revision": "9ffb1c767b3147cd6e4c5525143ee602dd0438e4",
+  "router": {
+    "name": "training-triage",
+    "title": "按现象和材料选择工具",
+    "domain": "navigation",
+    "ask": "训练突然超时，我只有各 Rank 日志，应该先查什么？",
+    "needs": "问题描述，可附材料类型或单个文件",
+    "demo": {
+      "path": "scripts/route.py",
+      "args": "\"训练突然超时，我只有各 Rank 日志，应该先查什么？\""
+    }
+  },
+  "skills": [
+    {
+      "name": "training-preflight",
+      "domain": "launch",
+      "title": "开跑前检查",
+      "kind": "recipe",
+      "needs": "运行配置、并行规模，可加首批和短训记录",
+      "ask": "8 卡里有两路 TP，配置里的全局 batch 对得上吗？首批有多少标签参与训练？",
+      "terms": [
+        "全局batch",
+        "全局批量",
+        "开长训",
+        "首批标签",
+        "开跑前",
+        "短训检查",
+        "训前",
+        "训练配方",
+        "global batch",
+        "preflight",
+        "并行配置",
+        "首批有多少标签",
+        "torchtitan配置"
+      ],
+      "action": "确认实际启动进程和卡数",
+      "next": "training-launch-audit",
+      "demo": {
+        "path": "examples/demo.py",
+        "args": ""
+      }
+    },
+    {
+      "name": "training-launch-audit",
+      "domain": "launch",
+      "title": "Slurm 与 torchrun 启动核对",
+      "kind": "sbatch",
+      "needs": "含 srun 与 torchrun 的 Slurm 脚本",
+      "ask": "帮我看这个 sbatch 为什么申请了 16 张卡却拉起 128 个进程，只做静态检查。",
+      "terms": [
+        "sbatch",
+        "torchrun",
+        "每节点进程",
+        "进程翻倍",
+        "srun",
+        "启动进程",
+        "拉起128个进程"
+      ],
+      "action": "按实际进程数重算并行组和批量",
+      "next": "training-preflight",
+      "demo": {
+        "path": "scripts/launch.py",
+        "args": "\"$S/examples/launch.sbatch\" --devices-per-node 8"
+      }
+    },
+    {
+      "name": "training-checkpoint-audit",
+      "domain": "launch",
+      "title": "权重分片与索引核对",
+      "kind": "safetensors",
+      "needs": "safetensors 索引和同目录下的分片",
+      "ask": "核对这份权重索引。哪些分片没到齐，有没有索引和文件头对不上的张量？",
+      "terms": [
+        "safetensors",
+        "权重索引",
+        "权重分片",
+        "分片没到齐",
+        "模型分片",
+        "weight_map",
+        "漏了哪片",
+        "缺分片"
+      ],
+      "action": "文件齐全后用一次实际更新核验恢复",
+      "next": "training-resume-check",
+      "demo": {
+        "path": "scripts/shards.py",
+        "args": "\"$S/examples/model.safetensors.index.json\""
+      }
+    },
+    {
+      "name": "training-startup-timeline",
+      "domain": "launch",
+      "title": "提交到首次更新耗时拆解",
+      "kind": "sacct",
+      "needs": "sacct -P，可追加首批和首次更新的时间",
+      "ask": "从提交到首次更新到底等在哪里？分别算排队时间和分配资源后的卡时。",
+      "terms": [
+        "sacct",
+        "排队时间",
+        "排了多久",
+        "排队多久",
+        "启动耗时",
+        "第一步迟迟",
+        "首次更新",
+        "首步耗时",
+        "等资源",
+        "首步很慢"
+      ],
+      "action": "如果耗时集中在首批，检查数据准备",
+      "next": "training-input-stalls",
+      "demo": {
+        "path": "scripts/startup.py",
+        "args": "\"$S/examples/accounting.txt\" --job 42 --devices 8"
+      }
+    },
+    {
+      "name": "training-sample-audit",
+      "domain": "data",
+      "title": "逐更新样本守恒检查",
+      "kind": "samples",
+      "needs": "两份按更新和 DP 分片记录的样本 ID",
+      "ask": "查两份消费记录的第一个样本不守恒窗口，分清只有顺序变化和重复漏样本。",
+      "terms": [
+        "样本守恒",
+        "重复样本",
+        "漏样本",
+        "少了哪些样本",
+        "样本顺序",
+        "重复读",
+        "丢样本",
+        "样本重复",
+        "漏了样本",
+        "样本消费",
+        "样本id"
+      ],
+      "action": "ID 相同但有效 token 变化时看标签",
+      "next": "training-packing-check",
+      "demo": {
+        "path": "scripts/samples.py",
+        "args": "\"$S/examples/a.jsonl\" \"$S/examples/b.jsonl\" --dp-a 2 --dp-b 2"
+      }
+    },
+    {
+      "name": "training-packing-check",
+      "domain": "data",
+      "title": "打包样本与标签检查",
+      "kind": "packs",
+      "needs": "样本打包后 token、标签与序列边界",
+      "ask": "检查打包后的样本，找出跨文档预测和 padding 上的监督。",
+      "terms": [
+        "cu_seqlens",
+        "packing",
+        "跨文档",
+        "跨样本",
+        "打包后的样本",
+        "打包标签",
+        "padding上",
+        "标签错位",
+        "串样",
+        "标签移位",
+        "位置重置"
+      ],
+      "action": "修复边界后重新核对全局工作量",
+      "next": "training-run-compare",
+      "demo": {
+        "path": "scripts/packing.py",
+        "args": "\"$S/examples/packs.jsonl\" --labels shifted --reset-positions"
+      }
+    },
+    {
+      "name": "training-rl-rollout-audit",
+      "domain": "data",
+      "title": "异步 RL 轨迹消费核对",
+      "kind": "rollouts",
+      "needs": "带轨迹 ID、组和策略版本的生成及消费事件",
+      "ask": "重启后哪些轨迹重复消费，哪些还在途，策略版本差了几轮？",
+      "terms": [
+        "轨迹",
+        "策略滞后",
+        "策略版本",
+        "重复消费",
+        "rollout重放",
+        "过期rollout",
+        "在途奖励",
+        "rollout消费",
+        "policy lag",
+        "grpo分组"
+      ],
+      "action": "按已提交消费划定恢复边界",
+      "next": "training-resume-check",
+      "demo": {
+        "path": "scripts/rollouts.py",
+        "args": "\"$S/examples/events.jsonl\" --group-size 2 --max-lag 1 --max-uses 1"
+      }
+    },
+    {
+      "name": "training-loss-spike",
+      "domain": "correctness",
+      "title": "Loss 与梯度尖刺定位",
+      "kind": "metrics",
+      "needs": "单条指标 CSV 或 run-compare 输出的 JSON",
+      "ask": "检查这条梯度曲线，哪一步最先超过历史窗口，基线中有没有混入异常值？",
+      "terms": [
+        "loss跳",
+        "loss尖刺",
+        "梯度尖刺",
+        "突然飙",
+        "loss spike",
+        "梯度曲线",
+        "梯度范数",
+        "grad_norm",
+        "grad norm",
+        "loss突增",
+        "loss暴涨",
+        "loss曲线",
+        "出现nan"
+      ],
+      "action": "取第一个异常步及前一正常步的对齐切片",
+      "next": "training-numerics-diff",
+      "demo": {
+        "path": "scripts/spikes.py",
+        "args": "\"$S/examples/metrics.csv\" --metric grad_norm --history 3 --factor 4"
+      }
+    },
+    {
+      "name": "training-numerics-diff",
+      "domain": "correctness",
+      "title": "前向、反向与更新数值比对",
+      "kind": "tensors",
+      "needs": "同一输入的前向、梯度或更新切片 JSONL",
+      "ask": "核对相同样本的逐层数值，前向通过后哪一个反向梯度先出现偏差？",
+      "terms": [
+        "逐层数值",
+        "首个偏差",
+        "反向梯度",
+        "数值误差",
+        "前向通过",
+        "哪一层先",
+        "第一处数值",
+        "张量对比",
+        "误差超限",
+        "数值对齐",
+        "atol",
+        "rtol",
+        "反向不一致",
+        "第一处偏差"
+      ],
+      "action": "回到两轮日志检查是否传播到更新",
+      "next": "training-run-compare",
+      "demo": {
+        "path": "scripts/numeric.py",
+        "args": "\"$S/examples/ref.jsonl\" \"$S/examples/new.jsonl\" --atol 1e-5 --rtol 1e-4"
+      }
+    },
+    {
+      "name": "training-failure-triage",
+      "domain": "reliability",
+      "title": "多进程训练故障排查",
+      "kind": "rank-logs",
+      "needs": "同次作业各 Rank 的日志，已知时钟关系",
+      "ask": "看这几份日志，最早能确认的异常在哪里？哪些 Rank 只报了后续超时？",
+      "terms": [
+        "最早报错",
+        "谁先报",
+        "谁先挂",
+        "谁先出错",
+        "最早能确认的异常",
+        "超时",
+        "watchdog",
+        "进程退出",
+        "第一个报错",
+        "oom",
+        "训练挂",
+        "作业挂",
+        "训练卡住",
+        "timeout",
+        "哪张卡先",
+        "哪一张卡先"
+      ],
+      "action": "先处理本地异常。只见超时时再核对集合通信",
+      "next": "training-collective-check",
+      "demo": {
+        "path": "scripts/triage.py",
+        "args": "0=\"$S/examples/rank0.txt\" 1=\"$S/examples/rank1.txt\" --world-size 2 --clocks-aligned"
+      }
+    },
+    {
+      "name": "training-collective-check",
+      "domain": "reliability",
+      "title": "集合通信序列核对",
+      "kind": "flight-recorder",
+      "needs": "逐 Rank 的 PyTorch Flight Recorder JSON 与组 ID",
+      "ask": "找出这些 Rank 第一个集合通信调用不一致的序号，判断是否缺少对端。",
+      "terms": [
+        "flight recorder",
+        "flight_recorder",
+        "collective_seq_id",
+        "集合通信顺序",
+        "集合通信调用",
+        "通信序列",
+        "通信顺序",
+        "序号不一致",
+        "desync",
+        "集合通信不一致",
+        "缺少对端"
+      ],
+      "action": "按最早不一致的序号找相邻主机日志",
+      "next": "training-failure-triage",
+      "demo": {
+        "path": "scripts/collectives.py",
+        "args": "--group 0 0=\"$S/examples/r0.json\" 1=\"$S/examples/r1.json\""
+      }
+    },
+    {
+      "name": "training-resume-check",
+      "domain": "reliability",
+      "title": "断点续训核验",
+      "kind": "resume",
+      "needs": "相同边界的连续与恢复运行状态摘要",
+      "ask": "比较连续训练和恢复后的下一次更新，权重加载成功是否足以确认续训正确？",
+      "terms": [
+        "断点续训",
+        "续训正确",
+        "续跑后",
+        "恢复后",
+        "续训后",
+        "恢复训练",
+        "重启后第一步",
+        "优化器漏载",
+        "接着训练",
+        "resume",
+        "重启后loss",
+        "恢复的第一步"
+      ],
+      "action": "从恢复后的第一批开始核对样本",
+      "next": "training-sample-audit",
+      "demo": {
+        "path": "scripts/resume.py",
+        "args": "\"$S/examples/continuous.json\" \"$S/examples/resumed.json\""
+      }
+    },
+    {
+      "name": "training-input-stalls",
+      "domain": "performance",
+      "title": "DataLoader 取数区间分析",
+      "kind": "trace",
+      "needs": "含 ProfilerStep 与取数事件的 PyTorch Trace",
+      "ask": "这个 Trace 里哪一步在主线程取下一批数据上花得最久？",
+      "terms": [
+        "dataloader",
+        "取数",
+        "等数据",
+        "数据加载",
+        "取下一批",
+        "输入停顿",
+        "等下一批",
+        "next(data",
+        "喂数"
+      ],
+      "action": "核对同一窗口的设备活动",
+      "next": "training-kernel-hotspots",
+      "demo": {
+        "path": "scripts/loader.py",
+        "args": "\"$S/examples/input.json\""
+      }
+    },
+    {
+      "name": "training-kernel-hotspots",
+      "domain": "performance",
+      "title": "多流 Kernel 热点与重叠",
+      "kind": "trace",
+      "needs": "含 kernel 和设备号的 Chrome Trace",
+      "ask": "把 Trace 中耗时最大的设备内核列出来，扣掉其他内核同时执行的部分再排一次。",
+      "terms": [
+        "kernel热点",
+        "内核热点",
+        "设备内核",
+        "最耗时的kernel",
+        "哪个kernel",
+        "多流",
+        "算子热点",
+        "kernel重叠",
+        "哪些kernel",
+        "耗时最大的算子",
+        "cuda kernel"
+      ],
+      "action": "把热点放回计算与通信的重叠窗口",
+      "next": "fsdp2-profile-analysis",
+      "demo": {
+        "path": "scripts/kernels.py",
+        "args": "\"$S/examples/kernels.json\" --device 0"
+      }
+    },
+    {
+      "name": "training-memory-snapshot",
+      "domain": "performance",
+      "title": "CUDA 分配器快照核对",
+      "kind": "cuda-memory",
+      "needs": "CUDA 分配器分段 JSON，可加第二个时点",
+      "ask": "显存为什么还占着？把活跃分配、待释放和空闲分开，比较两次快照。",
+      "terms": [
+        "显存快照",
+        "cuda快照",
+        "分配器",
+        "显存为什么",
+        "待释放",
+        "空闲块",
+        "显存碎片",
+        "cuda memory",
+        "显存还占",
+        "活跃分配",
+        "显存占用"
+      ],
+      "action": "联系报错时点、进程和内存请求验证",
+      "next": "training-failure-triage",
+      "demo": {
+        "path": "scripts/memory.py",
+        "args": "\"$S/examples/memory.json\" --device 0"
+      }
+    },
+    {
+      "name": "training-rank-skew",
+      "domain": "performance",
+      "title": "多步快慢 Rank 排查",
+      "kind": "step-csv",
+      "needs": "三个以上同角色 Rank 的 step_trace_time.csv",
+      "ask": "几张卡里有一张通信特别短，它真是最快的吗？按相同步号看这种现象是否重复。",
+      "terms": [
+        "快慢卡",
+        "慢卡",
+        "通信特别短",
+        "step_trace_time",
+        "空闲反复",
+        "哪张卡最慢",
+        "拖后腿",
+        "慢rank",
+        "卡间差异",
+        "通信最短",
+        "rank偏斜",
+        "哪张卡慢",
+        "拖慢全组"
+      ],
+      "action": "按异常步和正常步核对设备事件和下发",
+      "next": "fsdp2-profile-analysis",
+      "demo": {
+        "path": "scripts/skew.py",
+        "args": "0=\"$S/examples/r0.csv\" 1=\"$S/examples/r1.csv\" 2=\"$S/examples/r2.csv\" --ranks 0,1,2 --min-extra-us 1000 --min-steps 2"
+      }
+    },
+    {
+      "name": "training-moe-balance",
+      "domain": "performance",
+      "title": "MoE 专家与设备负载核对",
+      "kind": "experts",
+      "needs": "逐专家路由数、丢弃数与 EP 映射 CSV",
+      "ask": "这个 MoE 层的热专家是否真的把负载压到某张卡上？",
+      "terms": [
+        "热专家",
+        "专家负载",
+        "专家不均",
+        "路由不均",
+        "moe层",
+        "丢token",
+        "ep不均",
+        "专家分布",
+        "moe负载",
+        "负载压到"
+      ],
+      "action": "先找到负载集中的 EP Rank，再对照整步耗时",
+      "next": "training-rank-skew",
+      "demo": {
+        "path": "scripts/balance.py",
+        "args": "\"$S/examples/router.csv\" --experts 4 --ep 2 --tokens 100 --top-k 2"
+      }
+    },
+    {
+      "name": "training-nccl-sweep",
+      "domain": "performance",
+      "title": "NCCL 通信基线对照",
+      "kind": "nccl-tests",
+      "needs": "两次 nccl-tests v4 格式的 -J JSON",
+      "ask": "看两份 nccl-tests 结果。相同包大小的 busbw 掉了多少，结果校验有没有开？",
+      "terms": [
+        "nccl-tests",
+        "busbw",
+        "bus_bw",
+        "扫包",
+        "all_reduce_perf",
+        "通信基线",
+        "包大小",
+        "nccl带宽"
+      ],
+      "action": "回到训练时间线核对真实消息和暴露时间",
+      "next": "fsdp2-profile-analysis",
+      "demo": {
+        "path": "scripts/sweep.py",
+        "args": "\"$S/examples/before.json\" \"$S/examples/after.json\""
+      }
+    },
+    {
+      "name": "fsdp2-profile-analysis",
+      "domain": "performance",
+      "title": "FSDP2 逐层通信与预取",
+      "kind": "trace",
+      "needs": "带框架标记的设备 Trace 或昇腾采集，整步可用 CSV",
+      "ask": "这一层 AllGather 花了 13 ms，有几毫秒没被计算盖住？是提前发起的吗？",
+      "terms": [
+        "fsdp",
+        "allgather",
+        "all_gather",
+        "reduce_scatter",
+        "reducescatter",
+        "预取",
+        "逐层通信",
+        "通信重叠",
+        "通信归因",
+        "未掩盖通信",
+        "通信暴露",
+        "all-gather"
+      ],
+      "action": "用已对齐的两轮训练更新验证收益",
+      "next": "training-run-compare",
+      "demo": {
+        "path": "examples/make_demo.py",
+        "args": "--report"
+      },
+      "kinds": [
+        "step-csv",
+        "ascend-db"
+      ]
+    },
+    {
+      "name": "training-run-compare",
+      "domain": "experiments",
+      "title": "对照实验验收",
+      "kind": "run-pair",
+      "needs": "两轮训练日志，可加固定条件和验收目标",
+      "ask": "步时短了两秒，两轮的有效吞吐和 loss 还能直接比吗？",
+      "terms": [
+        "两轮日志",
+        "两轮训练",
+        "两份日志",
+        "吞吐变化",
+        "吞吐提升",
+        "有效吞吐",
+        "改动提速",
+        "真的提速",
+        "吞吐和loss",
+        "两次训练",
+        "实验对比",
+        "步时变短",
+        "loss分叉",
+        "对照实验",
+        "吞吐下降",
+        "吞吐上升",
+        "吞吐回退"
+      ],
+      "action": "若工作量不一致，查样本和监督",
+      "next": "training-sample-audit",
+      "demo": {
+        "path": "scripts/compare.py",
+        "args": "\"$S/examples/base.txt\" \"$S/examples/candidate.txt\" --facts \"$S/examples/facts.json\""
+      }
+    },
+    {
+      "name": "training-scaling",
+      "domain": "experiments",
+      "title": "强弱扩展与卡时效率",
+      "kind": "scaling",
+      "needs": "各档卡数、试验编号、工作量与耗时 CSV",
+      "ask": "从 8 卡扩到 32 卡，速度涨了多少？每百万有效 token 的卡时变了吗？",
+      "terms": [
+        "扩容效率",
+        "扩展效率",
+        "强扩展",
+        "弱扩展",
+        "扩卡",
+        "扩到",
+        "扩成",
+        "加卡",
+        "scaling",
+        "卡数翻倍",
+        "扩展性",
+        "多机效率"
+      ],
+      "action": "用长训事件账单核算实际产出",
+      "next": "training-goodput",
+      "demo": {
+        "path": "scripts/scaling.py",
+        "args": "\"$S/examples/sweep.csv\" --mode strong --base 8"
+      }
+    },
+    {
+      "name": "training-goodput",
+      "domain": "experiments",
+      "title": "长训练有效产出与重算成本",
+      "kind": "ledger",
+      "needs": "分配卡数、有效提交与重算区间 CSV",
+      "ask": "把排队、重算和保存都算进去，这次长任务每百万有效 token 到底用了多少卡时？",
+      "terms": [
+        "重算成本",
+        "有效产出",
+        "重算和保存",
+        "浪费多少卡时",
+        "多少卡时",
+        "账单",
+        "goodput",
+        "卡时成本",
+        "长训成本",
+        "长任务成本",
+        "有效卡时",
+        "重算的token",
+        "作废的token"
+      ],
+      "action": "重算多时核实保存点和恢复策略",
+      "next": "training-resume-check",
+      "demo": {
+        "path": "scripts/goodput.py",
+        "args": "\"$S/examples/segments.csv\""
+      }
+    },
+    {
+      "name": "training-change-review",
+      "domain": "experiments",
+      "title": "训练改动与验证证据评审",
+      "kind": "diff",
+      "needs": "统一 diff，可加指定版本的测试证据清单",
+      "ask": "检查这份训练改动，哪些行为有测试证据，哪些还需要在真实设备验证？",
+      "terms": [
+        "补丁",
+        "改动评审",
+        "评审这个",
+        "合入前",
+        "验证证据",
+        "缺哪些测试",
+        "pr评审",
+        "这份训练改动",
+        "代码审查",
+        "审查这个",
+        "能合入",
+        "diff文件",
+        "提速声明"
+      ],
+      "action": "宣称提速时补同工作量的受控对照",
+      "next": "training-run-compare",
+      "demo": {
+        "path": "scripts/review.py",
+        "args": "\"$S/examples/change.diff\" --revision demo-v2 --claim-speed --evidence \"$S/examples/evidence.json\""
+      }
+    }
+  ],
+  "external": [
+    {
+      "name": "ascend-profiler-collect-adaption",
+      "domain": "launch",
+      "title": "接入昇腾采集",
+      "kind": "ascend-code",
+      "needs": "训练入口、框架版本和目标窗口。改代码及采集前另行确认",
+      "ask": "给训练脚本接入 Profiler，怎么控制采集窗口？",
+      "terms": [
+        "接入采集",
+        "接入profiler",
+        "插入采集",
+        "采集代码",
+        "采集适配"
+      ],
+      "path": "skills/profiler/ascend-profiler-collect-adaption/SKILL.md"
+    },
+    {
+      "name": "ascend-profiler-data-validation",
+      "domain": "performance",
+      "title": "昇腾采集完整性",
+      "kind": "ascend-run",
+      "needs": "原始采集目录与预期的 Rank、Step 范围",
+      "ask": "检查采集是否完整，少了哪些进程？",
+      "terms": [
+        "采集完整",
+        "采集缺失",
+        "检查采集",
+        "完整性",
+        "采集有用",
+        "数据缺了"
+      ],
+      "path": "skills/profiler/ascend-profiler-data-validation/SKILL.md"
+    },
+    {
+      "name": "ascend-profiler-db-explorer",
+      "domain": "performance",
+      "title": "昇腾数据库查询",
+      "kind": "ascend-db",
+      "needs": "指定 Rank 的 msprof 或 PyTorch Profiler DB 与查询范围",
+      "ask": "这个数据库有哪些表能查算子？",
+      "terms": [
+        "查表",
+        "sql",
+        "查库",
+        "数据库",
+        "有哪些表",
+        "查一下db"
+      ],
+      "path": "skills/profiler/ascend-profiler-db-explorer/SKILL.md"
+    },
+    {
+      "name": "ascend-cluster-fast-slow-rank-detector",
+      "domain": "performance",
+      "title": "集群快慢卡",
+      "kind": "ascend-cluster",
+      "needs": "完整的多 Rank 采集或集群分析结果，需 msprof-analyze",
+      "ask": "找出集群慢节点，核对 Host 下发情况。",
+      "terms": [
+        "快慢卡",
+        "慢节点",
+        "慢卡",
+        "拖后腿",
+        "卡间差异",
+        "最慢",
+        "拖慢全组"
+      ],
+      "path": "skills/profiler/ascend-cluster-fast-slow-rank-detector/SKILL.md"
+    },
+    {
+      "name": "ascend-communication-analysis",
+      "domain": "performance",
+      "title": "HCCL 通信",
+      "kind": "ascend-db",
+      "needs": "同一组的 HCCL 事件、设备及对端记录",
+      "ask": "HCCL 小包带宽为什么低？",
+      "terms": [
+        "hccl",
+        "通信带宽",
+        "通信等待",
+        "链路带宽",
+        "通信分析"
+      ],
+      "path": "skills/profiler/ascend-communication-analysis/SKILL.md"
+    },
+    {
+      "name": "ascend-computation-analysis",
+      "domain": "performance",
+      "title": "昇腾计算侧分析",
+      "kind": "ascend-db",
+      "needs": "单卡或指定 Rank 采集，说明目标 Step",
+      "ask": "这张卡的计算侧瓶颈在哪？",
+      "terms": [
+        "计算侧",
+        "算子耗时",
+        "算子热点",
+        "计算瓶颈",
+        "计算慢"
+      ],
+      "path": "skills/profiler/ascend-computation-analysis/SKILL.md"
+    },
+    {
+      "name": "ascend-schedule-analysis",
+      "domain": "performance",
+      "title": "Host 下发分析",
+      "kind": "ascend-db",
+      "needs": "目标 Rank 的框架、运行时和设备关联事件",
+      "ask": "Host 下发间隙大在哪几段？",
+      "terms": [
+        "下发",
+        "host bound",
+        "调度间隙",
+        "hostbound",
+        "发射空隙"
+      ],
+      "path": "skills/profiler/ascend-schedule-analysis/SKILL.md"
+    },
+    {
+      "name": "ascend-npu-snapshot-analyzer",
+      "domain": "performance",
+      "title": "NPU 显存快照",
+      "kind": "npu-snapshot",
+      "needs": "受信任的 NPU 快照。不得反序列化来源不明的 pickle",
+      "ask": "用 NPU 快照看 OOM 前的碎片。",
+      "terms": [
+        "显存",
+        "碎片",
+        "oom",
+        "内存",
+        "泄漏",
+        "快照"
+      ],
+      "path": "skills/profiler/ascend-npu-snapshot-analyzer/SKILL.md"
+    },
+    {
+      "name": "ascend-cluster-compare",
+      "domain": "performance",
+      "title": "两次集群采集对比",
+      "kind": "ascend-cluster-pair",
+      "needs": "两轮集群级采集与可对齐的阶段",
+      "ask": "两次集群采集里哪些 Rank 退化？",
+      "terms": [
+        "集群对比",
+        "集群采集",
+        "集群性能",
+        "两次采集",
+        "集群差异"
+      ],
+      "path": "skills/profiler/ascend-cluster-compare/SKILL.md"
+    },
+    {
+      "name": "mindstudio-cpu-binding",
+      "domain": "performance",
+      "title": "CPU 亲和性",
+      "kind": "affinity",
+      "needs": "CPU 亲和性、NUMA 拓扑、容器限制与设备映射",
+      "ask": "这组绑核跨 NUMA 了吗？",
+      "terms": [
+        "绑核",
+        "绑卡",
+        "numa",
+        "亲和性",
+        "cpuset"
+      ],
+      "path": "skills/profiler/mindstudio-cpu-binding/SKILL.md"
+    },
+    {
+      "name": "op-mfu-calculator",
+      "domain": "performance",
+      "title": "单算子 MFU",
+      "kind": "op-shape",
+      "needs": "算子形状、精度、耗时和对应精度硬件峰值",
+      "ask": "按 GEMM 实际耗时核算 MFU。",
+      "terms": [
+        "mfu",
+        "算力利用率",
+        "flops"
+      ],
+      "path": "skills/profiler/op-mfu-calculator/SKILL.md"
+    },
+    {
+      "name": "precision-debugger",
+      "domain": "correctness",
+      "title": "精度排查",
+      "kind": "accuracy-case",
+      "needs": "可复现的错误输出、模型设置和可信对照",
+      "ask": "换后端后输出乱码，先做什么对照？",
+      "terms": [
+        "乱码",
+        "精度排查",
+        "精度不达标",
+        "精度下降",
+        "输出重复"
+      ],
+      "path": "skills/accuracy/precision-debugger/SKILL.md"
+    },
+    {
+      "name": "compare-result-analyzer",
+      "domain": "correctness",
+      "title": "msProbe 比对报告",
+      "kind": "msprobe-compare",
+      "needs": "msProbe compare 导出的 CSV 或 XLSX",
+      "ask": "看这份 compare 报表，哪些层数值超标？",
+      "terms": [
+        "比对",
+        "compare",
+        "偏差",
+        "数值",
+        "差异",
+        "精度",
+        "超标"
+      ],
+      "path": "skills/accuracy/compare-result-analyzer/SKILL.md"
+    },
+    {
+      "name": "deterministic-calculation-analysis",
+      "domain": "correctness",
+      "title": "确定性复现",
+      "kind": "msprobe-dump",
+      "needs": "相同配置和输入的两轮 msProbe dump",
+      "ask": "同输入复跑时，哪个 API 最先输出不同？",
+      "terms": [
+        "确定性",
+        "同输入",
+        "不确定",
+        "输入一致",
+        "随机性"
+      ],
+      "path": "skills/accuracy/deterministic-calculation-analysis/SKILL.md"
+    },
+    {
+      "name": "nan-overflow-detection",
+      "domain": "correctness",
+      "title": "多卡溢出定位",
+      "kind": "msprobe-dump",
+      "needs": "多 Rank 的 msProbe dump 和溢出更新",
+      "ask": "帮我找首先出现 NaN 的源卡。",
+      "terms": [
+        "nan",
+        "inf溢出",
+        "溢出",
+        "源卡",
+        "非有限"
+      ],
+      "path": "skills/accuracy/nan-overflow-detection/SKILL.md"
+    },
+    {
+      "name": "spike-root-cause-analysis",
+      "domain": "correctness",
+      "title": "梯度尖刺追溯",
+      "kind": "grad-trend",
+      "needs": "trend.db 或梯度监控 CSV，可追加 msProbe 统计",
+      "ask": "能从梯度尖刺追到具体模块吗？",
+      "terms": [
+        "梯度尖刺",
+        "gradient spike",
+        "梯度突增",
+        "梯度异常"
+      ],
+      "path": "skills/accuracy/spike-root-cause-analysis/SKILL.md"
+    },
+    {
+      "name": "rl-consistency-analysis",
+      "domain": "correctness",
+      "title": "RL 训推一致性",
+      "kind": "train-infer-dump",
+      "needs": "两端对应输入、模块映射和可比 dump",
+      "ask": "两端的 logprob 从何处开始分叉？",
+      "terms": [
+        "训推",
+        "训练与推理",
+        "数值分歧",
+        "logprob"
+      ],
+      "path": "skills/accuracy/rl-consistency-analysis/SKILL.md"
+    },
+    {
+      "name": "train-infer-op-diff-scanner",
+      "domain": "correctness",
+      "title": "训推算子扫描",
+      "kind": "unified-rl-script",
+      "needs": "训推共用的 RL 启动脚本。需要执行训练和采集，须单独授权",
+      "ask": "扫描同一 RL 脚本里训推算子的差异。",
+      "terms": [
+        "算子扫描",
+        "算子差异",
+        "训推算子",
+        "融合算子对比"
+      ],
+      "path": "skills/accuracy/train-infer-op-diff-scanner/SKILL.md"
+    },
+    {
+      "name": "msot-msopprof-operator-profiler",
+      "domain": "performance",
+      "title": "昇腾算子调优",
+      "kind": "ascend-op",
+      "needs": "算子用例、对应版本工具链和上板或仿真环境",
+      "ask": "用 msOpProf 核实这个算子的流水。",
+      "terms": [
+        "msopprof",
+        "msprof op",
+        "aic-metrics",
+        "算子仿真",
+        "算子上板"
+      ],
+      "path": "skills/operator/msot-msopprof-operator-profiler/SKILL.md"
+    },
+    {
+      "name": "mssanitizer-basic-usage",
+      "domain": "correctness",
+      "title": "昇腾算子异常检测",
+      "kind": "ascend-op",
+      "needs": "可复现的 Ascend C 用例与受控的执行环境",
+      "ask": "这个自定义算子是否有内存越界？",
+      "terms": [
+        "mssanitizer",
+        "内存越界",
+        "数据竞争",
+        "未初始化读取",
+        "同步异常"
+      ],
+      "path": "skills/operator/mssanitizer-basic-usage/SKILL.md"
+    }
+  ]
+}

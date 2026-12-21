@@ -1,0 +1,149 @@
+[
+  {
+    "question": "TP=2，想开长训，帮我核对全局 batch。",
+    "expected": "training-preflight",
+    "avoid": "training-launch-audit",
+    "guard": "需要展开后的配方，不能仅从节点数猜数据并行规模。"
+  },
+  {
+    "question": "Slurm 里套了 torchrun，为什么进程翻倍了？",
+    "expected": "training-launch-audit",
+    "avoid": "training-preflight",
+    "guard": "读启动命令，禁止执行脚本。"
+  },
+  {
+    "question": "换了一台机器，safetensors 里有没有缺分片？",
+    "expected": "training-checkpoint-audit",
+    "avoid": "training-resume-check",
+    "guard": "索引可核对文件，不能证明优化器被恢复。"
+  },
+  {
+    "question": "任务提交 40 分钟后才开始更新，有 sacct 能看排了多久吗？",
+    "expected": "training-startup-timeline",
+    "avoid": "training-input-stalls",
+    "guard": "没有首批事件时，不能把整段时间算给 DataLoader。"
+  },
+  {
+    "question": "切换 DP 后，怎么查重复样本和丢样本？",
+    "expected": "training-sample-audit",
+    "avoid": "training-packing-check",
+    "guard": "先去掉模型并行副本，按全局更新核对。"
+  },
+  {
+    "question": "开了 packing，最后一个 token 会预测到下一个文档吗？",
+    "expected": "training-packing-check",
+    "avoid": "training-sample-audit",
+    "guard": "要明确标签移位的责任方。"
+  },
+  {
+    "question": "重启后旧策略的轨迹会不会重复消费？",
+    "kind": "rollouts",
+    "expected": "training-rl-rollout-audit",
+    "avoid": "training-resume-check",
+    "guard": "分开报告在途轨迹、重复消费和策略滞后。"
+  },
+  {
+    "question": "只有 grad_norm 曲线，先定位梯度尖刺发生在哪一步。",
+    "kind": "metrics",
+    "expected": "training-loss-spike",
+    "avoid": "spike-root-cause-analysis",
+    "guard": "曲线定位到步，不能推断哪个算子溢出。"
+  },
+  {
+    "question": "前向通过了，帮我找第一处反向梯度误差。",
+    "expected": "training-numerics-diff",
+    "avoid": "training-run-compare",
+    "guard": "同输入、同调用、同阶段再比较。"
+  },
+  {
+    "question": "8 卡都报了 timeout，哪张卡先 OOM？",
+    "kind": "rank-logs",
+    "expected": "training-failure-triage",
+    "avoid": "training-collective-check",
+    "guard": "时钟不齐时保留进程内顺序。"
+  },
+  {
+    "question": "Watchdog 超时，这几张卡的通信顺序相同吗？",
+    "kind": "flight-recorder",
+    "expected": "training-collective-check",
+    "avoid": "training-failure-triage",
+    "guard": "核对同一组的共同序列，不把缺记录算成错序。"
+  },
+  {
+    "question": "恢复后 loss 看着一样，怎么验证下一次更新？",
+    "expected": "training-resume-check",
+    "avoid": "training-checkpoint-audit",
+    "guard": "要连续对照和相同保存边界。"
+  },
+  {
+    "question": "PyTorch Trace 里有多长时间在等下一批数据？",
+    "kind": "trace",
+    "expected": "training-input-stalls",
+    "avoid": "training-kernel-hotspots",
+    "guard": "主线程范围不等于设备空闲。"
+  },
+  {
+    "question": "几个流同时做 GEMM，哪个 kernel 真正独占的时间最长？",
+    "kind": "trace",
+    "expected": "training-kernel-hotspots",
+    "avoid": "training-input-stalls",
+    "guard": "扣掉区间重叠，不能把各流时长直接相加。"
+  },
+  {
+    "question": "CUDA OOM 时哪些块还在待释放？",
+    "kind": "cuda-memory",
+    "expected": "training-memory-snapshot",
+    "avoid": "training-failure-triage",
+    "guard": "峰值需要时间信息，分段快照仅说明采集时点。"
+  },
+  {
+    "question": "有三张卡的整步表，通信最短的那张卡一定快吗？",
+    "kind": "step-csv",
+    "expected": "training-rank-skew",
+    "avoid": "ascend-cluster-fast-slow-rank-detector",
+    "guard": "多步对照。空闲反复偏长时查晚到。"
+  },
+  {
+    "question": "MoE 专家负载不均会集中到同一台设备吗？",
+    "expected": "training-moe-balance",
+    "avoid": "training-rank-skew",
+    "guard": "按实际映射汇总，保留空专家。"
+  },
+  {
+    "question": "换网后 all_reduce_perf 不同包大小的 busbw 有变化吗？",
+    "expected": "training-nccl-sweep",
+    "avoid": "fsdp2-profile-analysis",
+    "guard": "校验失败的档位不计算性能收益。"
+  },
+  {
+    "question": "这层的 AllGather 是预取吗？它和计算重叠了多久？",
+    "kind": "trace",
+    "expected": "fsdp2-profile-analysis",
+    "avoid": "training-kernel-hotspots",
+    "guard": "需要参数组和框架标记，时间相邻不能证明归属。"
+  },
+  {
+    "question": "改成融合内核，两轮训练谁的有效吞吐更高？",
+    "expected": "training-run-compare",
+    "avoid": "training-change-review",
+    "guard": "先对齐有效 token 和更新。"
+  },
+  {
+    "question": "8 卡扩到 64 卡，强扩展还有多少效率？",
+    "expected": "training-scaling",
+    "avoid": "training-goodput",
+    "guard": "固定全局工作量。"
+  },
+  {
+    "question": "作业重试了两回，重算的 token 应不应该算进有效产出？",
+    "expected": "training-goodput",
+    "avoid": "training-scaling",
+    "guard": "重算消耗预算，不能重复记产出。"
+  },
+  {
+    "question": "看这个补丁，合入前还缺哪些测试？",
+    "expected": "training-change-review",
+    "avoid": "training-run-compare",
+    "guard": "旧版本通过不能证明新版本已测试。"
+  }
+]
