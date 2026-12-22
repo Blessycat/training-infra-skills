@@ -1,4 +1,4 @@
 interface:
   display_name: "训练显存分析"
-  short_description: "按设备定位显存分配热点、未释放块和 OOM 现场"
-  default_prompt: "用 $training-memory-analysis 按设备定位显存分配热点、未释放块和 OOM 现场。"
+  short_description: "按阶段和进程复核显存增长、分配调用栈与失败请求"
+  default_prompt: "用 $training-memory-analysis 先找到内存统计或分配失败的位置，再核对训练阶段、设备和可比观测区间。"

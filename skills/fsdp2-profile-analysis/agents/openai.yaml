@@ -1,4 +1,4 @@
 interface:
   display_name: "FSDP2 训练性能分析"
-  short_description: "从采集记录定位到具体模块，检查通信重叠、预取时机和跨卡差异"
-  default_prompt: "用 $fsdp2-profile-analysis 按 FSDP2 模块核对通信归属、计算重叠和预取时机。"
+  short_description: "核实 FSDP2 包装与同步路径，按证据分析逐层通信和预取"
+  default_prompt: "用 $fsdp2-profile-analysis 从真实分片实现和采集窗口出发，分开报告已关联模块、只有主机标记和缺少关联的通信。"

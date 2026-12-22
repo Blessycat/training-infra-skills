@@ -1,4 +1,4 @@
 interface:
   display_name: "跨 Rank 性能分析"
-  short_description: "找出反复落后的进程，核对计算、等待及专家负载"
-  default_prompt: "用 $training-rank-skew 找出反复落后的进程，核对计算、等待及专家负载。"
+  short_description: "按并行角色对齐多进程进度，复核慢步、等待与工作量差异"
+  default_prompt: "用 $training-rank-skew 先确认可比较的 Rank 和时间窗口，再定位反复落后的进程与可能的上游等待。"

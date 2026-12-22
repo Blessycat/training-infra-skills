@@ -1,4 +1,4 @@
 interface:
   display_name: "NCCL 通信基线"
-  short_description: "核验通信正确性并按消息大小对比带宽和延迟"
-  default_prompt: "用 $training-nccl-sweep 核验通信正确性并按消息大小对比带宽和延迟。"
+  short_description: "从训练实际通信出发，核对可比的 nccl-tests 消息档位"
+  default_prompt: "用 $training-nccl-sweep 确定训练通信组、操作和消息规模，再到已有基准中核对正确性、延迟和带宽。"

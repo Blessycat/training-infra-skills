@@ -1,37 +1,31 @@
 ---
 name: training-numerics-debug
-description: 定位 loss 尖刺、梯度异常、NaN 与 Inf，比较两轮训练日志或同输入的 PyTorch 前向、反向和更新切片。适用于精度回归及优化改动后的数值验证。
+description: 定位训练中的非有限值、loss 尖刺、梯度突变和优化前后精度偏差。先从训练循环、损失定义及指标归约校准比较口径，再按日志或已有张量记录定位首处分歧。
 ---
 
 # 训练数值排查
 
-优先直接读训练日志。`S` 为本 Skill 目录。默认不改训练代码、不运行作业。
+## 确认比较的量
+
+先从异常点附近的打印语句反查张量。记录损失分子和分母、主损失与辅助项、分布式归约组、梯度累积、缩放与反缩放、裁剪时机、是否跳过更新。确认数值是单微步、单次更新还是区间统计。只有源码时给出风险位置与可区分假设的观测点。
+
+## 缩小异常区间
+
+1. 单轮训练按进程和重试分开。找最后一次有限值、第一条异常和恢复到稳定范围的记录。回查相邻学习率、缩放器、输入工作量、恢复点和跳步信号。平均指标只能限定观察区间。
+2. 对照两轮改动先确认检查点、输入顺序、随机状态、精度和打印口径。选择共同步与有依据的容差。比较顺序从输入与初始状态开始，经过前向、损失归约、反向、梯度处理和参数更新。遇到差异先固定最后相符的位置。
+3. 若已有逐层或算子记录，沿实际调用序列二分缩小范围，复核重算、融合、共享模块与多次调用。不因模块同名就逐条配对。若只看到一个非有限值，区分生成它的算子与将它传播出去的算子。
+
+## 日志和采样工具
+
+`S` 为本目录。[日志入口](scripts/debug.py)支持常规文本、JSONL、Trainer 历史和 gzip。自研输出按[打印字段绑定](references/log-fields.md)选择主损失、梯度范数和上下文。默认检查非有限值。尖刺筛选需指定 `--metric`，按已有告警标准使用 `--absolute`，或使用 `--history` 与 `--factor` 做历史对照。
 
 ```text
-python3 "$S/scripts/debug.py" <日志或目录> [--rank <全局编号>] [--attempt <尝试号>]
-python3 "$S/scripts/debug.py" <日志> --metric <指标> --history <观测点数> --factor <倍数>
+python3 "$S/scripts/debug.py" <日志路径> [--rank <编号>] [--attempt <尝试号>]
 python3 "$S/scripts/debug.py" <基线> --compare <对照> --atol <绝对容差> --rtol <相对容差> [--tensors]
 ```
 
-## 缩小异常范围
+已有曲线表或实验对比报告时参考[指标说明](references/metrics.md)。现有材料不足且已获短训授权时，普通 PyTorch eager 模块可使用[局部采样方法](references/capture.md)。其他框架沿原工程已有监控、调试接口和输出格式复核。
 
-1. [日志入口](scripts/debug.py)识别 TorchTitan、Megatron 风格文本、JSONL、gzip 和 Hugging Face Trainer 的 `trainer_state.json`。按文件、Rank 和重试保留最后一个有限观测及候选异常的来源。只有 epoch 且缺少更新编号的记录不能按步对齐。
-2. 默认检查 loss、grad_norm、lr 和 loss_scale 的非有限值。尖刺由任务给定的 `--absolute` 或历史中位数倍数判定。报告首条可见异常之前与之后的学习率、缩放因子、裁剪或跳过更新记录。仅当日志实际提供相关信息时才讨论关联。稀疏日志不能证明具体哪次更新开始出错。
-3. 双日志按共同步号比较，核对训练起点、输入、并行度、指标归约和打印精度。报告缺步与首个超差观测。结果只覆盖被打印的标量。已有指标 CSV 和实验对比报告可以直接用[曲线分析](scripts/spikes.py)，字段见[指标说明](references/metrics.md)。
+## 交付
 
-## 定位到模块
-
-需先确认短训权限。使用同一检查点、同一输入、同一微步、相同随机状态，选择少数可复现疑点的普通 PyTorch eager 模块。把[采集脚本](scripts/capture.py)及相邻的 `state_digest.py` 放在导入路径中。
-
-```python
-from capture import capture
-
-with capture(model, batch, output_path, modules=module_names, step=step, rank=rank):
-    loss = train_forward(model, batch)
-    loss.backward()
-    optimizer.step()
-```
-
-保留工程原本的梯度清零、缩放、裁剪和更新逻辑。每次、每个 Rank 单独使用新路径。上下文自动生成输入摘要、前向输出、输出梯度和直接参数更新切片，离开后撤销钩子。用同一比较命令加 `--tensors` 读取两份产物。顺序、输入摘要、形状或精度不同时先解决配对，具体判定见[切片比较](scripts/numeric.py)。
-
-仅对齐采集到的位置。重算、融合、非本地分片、编译图或动态控制流可能改变调用顺序。采样会同步设备并记录数值，仅在隔离短训中启用。报告第一处超差、上一处一致记录和可复核行号，不能将首个可见差异直接判为根因。
+给出观测范围、数值口径、最后相符位置、首处超差、误差量与阈值。保留原日志行号或张量位置。列出最能区分两个可能原因的下一项验证。

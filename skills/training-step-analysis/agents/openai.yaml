@@ -1,4 +1,4 @@
 interface:
   display_name: "训练单步分析"
-  short_description: "在同一时间窗分析取数、内核热点与通信重叠"
-  default_prompt: "用 $training-step-analysis 在同一时间窗分析取数、内核热点与通信重叠。"
+  short_description: "沿训练循环与时间线拆解取数、计算、通信和未覆盖区间"
+  default_prompt: "用 $training-step-analysis 核对训练步边界与打点代码，在同一窗口定位主要耗时，区分主机等待与设备活动。"

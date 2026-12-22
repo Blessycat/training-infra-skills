@@ -12,7 +12,7 @@
       "name": "training-preflight",
       "domain": "launch",
       "title": "训练启动检查",
-      "kind": "工程目录、启动脚本、配方、sacct 和短训日志",
+      "kind": "工程、启动脚本、配置、调度记录、短训日志",
       "entry": "scripts/project.py",
       "demo": {
         "path": "scripts/project.py",
@@ -23,7 +23,7 @@
       "name": "safetensors-checkpoint-audit",
       "domain": "launch",
       "title": "Safetensors 权重检查",
-      "kind": "Safetensors 模型目录、分片索引或权重文件",
+      "kind": "模型目录、权重索引、分片或参考权重",
       "entry": "scripts/shards.py",
       "demo": {
         "path": "scripts/shards.py",
@@ -34,7 +34,7 @@
       "name": "training-failure-triage",
       "domain": "reliability",
       "title": "训练故障排查",
-      "kind": "多进程日志、torchrun 目录、Flight Recorder",
+      "kind": "退出记录、多进程日志、通信转储",
       "entry": "scripts/incident.py",
       "demo": {
         "path": "scripts/incident.py",
@@ -45,7 +45,7 @@
       "name": "training-resume-check",
       "domain": "reliability",
       "title": "断点续训核验",
-      "kind": "PyTorch、DCP、Trainer Checkpoint 或恢复日志",
+      "kind": "保存与恢复代码、Checkpoint 或运行日志",
       "entry": "scripts/check.py",
       "demo": {
         "path": "scripts/check.py",
@@ -56,7 +56,7 @@
       "name": "training-numerics-debug",
       "domain": "correctness",
       "title": "训练数值排查",
-      "kind": "训练日志、指标历史、PyTorch 张量采样",
+      "kind": "损失计算代码、指标日志、张量记录",
       "entry": "scripts/debug.py",
       "demo": {
         "path": "scripts/debug.py",
@@ -67,7 +67,7 @@
       "name": "training-step-analysis",
       "domain": "performance",
       "title": "训练单步分析",
-      "kind": "PyTorch Profiler Trace",
+      "kind": "训练循环、分段计时、Profiler Trace",
       "entry": "scripts/analyze.py",
       "demo": {
         "path": "scripts/analyze.py",
@@ -78,7 +78,7 @@
       "name": "training-rank-skew",
       "domain": "performance",
       "title": "跨 Rank 性能分析",
-      "kind": "多进程日志、Ascend 导出、Kineto Trace、MoE 计数",
+      "kind": "进程组定义、多进程日志或采集、路由计数",
       "entry": "scripts/ranks.py",
       "demo": {
         "path": "scripts/ranks.py",
@@ -88,8 +88,8 @@
     {
       "name": "fsdp2-profile-analysis",
       "domain": "performance",
-      "title": "FSDP2 通信分析",
-      "kind": "Ascend Profiler 目录或 PyTorch Trace",
+      "title": "FSDP2 训练性能分析",
+      "kind": "分片实现、Ascend Profiler 导出或 PyTorch Trace",
       "entry": "scripts/analyze_profile.py",
       "demo": {
         "path": "examples/make_demo.py",
@@ -100,7 +100,7 @@
       "name": "training-memory-analysis",
       "domain": "performance",
       "title": "训练显存分析",
-      "kind": "CUDA 分配器快照、OOM 日志",
+      "kind": "显存计数、OOM 日志、CUDA 分配器快照",
       "entry": "scripts/inspect_memory.py",
       "demo": {
         "path": "scripts/inspect_memory.py",
@@ -111,7 +111,7 @@
       "name": "training-nccl-sweep",
       "domain": "communication",
       "title": "NCCL 通信基线",
-      "kind": "nccl-tests 标准输出或 -J 结果",
+      "kind": "通信调用与 nccl-tests 输出",
       "entry": "scripts/sweep.py",
       "demo": {
         "path": "scripts/sweep.py",
@@ -122,7 +122,7 @@
       "name": "training-run-compare",
       "domain": "experiments",
       "title": "训练实验对比",
-      "kind": "两次训练或多种设备规模的运行日志",
+      "kind": "实验配置、计时实现、两轮或多规模日志",
       "entry": "scripts/experiment.py",
       "demo": {
         "path": "scripts/experiment.py",

@@ -1,4 +1,4 @@
 interface:
   display_name: "训练数值排查"
-  short_description: "找出首个可见非有限值或尖刺，沿前向、反向和更新定位分歧"
-  default_prompt: "用 $training-numerics-debug 找出首个可见非有限值或尖刺，沿前向、反向和更新定位分歧。"
+  short_description: "从损失和梯度的计算与打印位置追踪首次数值异常"
+  default_prompt: "用 $training-numerics-debug 核对损失与梯度的实际计算和归约方式，定位第一处可复核的数值分歧。"
