@@ -45,7 +45,7 @@ def scan(path, args):
         if file.name.removesuffix(".gz") == "trainer_state.json":
             continue
         is_error = file.name.removesuffix(".gz") == "error.json"
-        for meta, line in (elastic(file) if is_error else logs.lines(file)):
+        for meta, line in (elastic(file) if is_error else logs.lines(file, args.field)):
             if args.attempt is not None and meta["attempt"] != args.attempt:
                 continue
             attempts.add(meta["attempt"])
@@ -59,11 +59,16 @@ def scan(path, args):
             if stamp:
                 group["last_time"] = stamp
             step = logs.STEP.search(line)
-            if step and not is_error:
+            projected = meta.pop("projection", {})
+            if not is_error and projected.get("step") is not None:
+                group["last_step"] = logs.integer(projected["step"], "step")
+            elif step and not is_error and "step" not in (args.field or {}):
                 group["last_step"] = int(step[1].replace(",", ""))
             kind = next((key for key, pat in PATTERNS if pat.search(line)), None)
             if not kind:
                 kind = next((key for key, pat in EXTRA if pat.search(line)), None)
+            if not kind and args.error_marker and args.error_marker in line:
+                kind = "project_marker"
             if not kind:
                 continue
             item = dict(meta, kind=kind, utc=stamp, last_step=group["last_step"])
@@ -179,6 +184,10 @@ def flight(path, group):
 
 
 def analyze(args):
+    if (args.error_marker is not None or args.field) and not args.log:
+        raise ValueError("日志字段或项目异常标记需要提供作业日志")
+    if args.error_marker is not None and not args.error_marker.strip():
+        raise ValueError("项目异常标记不能为空")
     if not args.log and not args.flight:
         raise ValueError("提供日志或 --flight 转储路径")
     run = scan(args.log, args) if args.log else None
@@ -186,6 +195,8 @@ def analyze(args):
     details, warnings = [], []
     if run:
         warnings.extend(run["warnings"])
+        if args.error_marker:
+            warnings.append("project_marker 为日志字面量匹配，需回到打印分支确认失败条件")
         earliest = run["first_observed"]
         if earliest:
             details.append(f"可排序记录中最早可见 Rank {earliest['rank']} 的 {earliest['kind']}，不等于根因")
@@ -215,6 +226,8 @@ def main():
     parser.add_argument("--flight", type=Path, help="同一次作业的 Flight Recorder 文件或目录")
     parser.add_argument("--group", help="转储里的 process group 名称")
     parser.add_argument("--json", action="store_true")
+    logs.add_fields(parser, targets=set())
+    parser.add_argument("--error-marker", help="项目源码确认的异常日志固定片段，按字面值匹配")
     args = parser.parse_args()
     try:
         if args.group is not None and not args.flight:

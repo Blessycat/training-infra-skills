@@ -49,30 +49,32 @@ def compare_state(a, b):
                 incompatible=incompatible, warnings=warnings)
 
 
-def observed(path, rank, attempt):
+def observed(path, rank, attempt, mapping=None, marker=None):
     sources = logs.log_files(path)
     markers = []
     for file in sources:
         if file.name.removesuffix(".gz") == "trainer_state.json":
             continue
-        for meta, line in logs.lines(file):
+        for meta, line in logs.lines(file, mapping):
             if rank is not None and meta["rank"] != rank or attempt is not None and meta["attempt"] != attempt:
                 continue
-            if RESTORE.search(line):
+            if RESTORE.search(line) or (marker and marker in line):
+                meta.pop("projection", None)
                 number = re.search(r"(?:checkpoint|step|iteration)[- _=:]+(\d+)", line, re.I)
                 markers.append(dict(meta, failed=bool(FAILED.search(line)),
                                     referenced_step=int(number[1]) if number else None))
-    rows = logs.one(path, rank=rank, attempt=attempt, fields=["loss", "lr", "grad_norm", "step_s", "tps"])
+    rows = logs.one(path, rank=rank, attempt=attempt, mapping=mapping,
+                    fields=["loss", "lr", "grad_norm", "step_s", "tps", "consumed_samples", "consumed_tokens", "skipped"])
     return markers, rows
 
 
 def paired_logs(a, b, args):
-    _, left = observed(a, args.rank, args.attempt_a)
-    markers, right = observed(b, args.rank, args.attempt_b)
+    _, left = observed(a, args.rank, args.attempt_a, args.field)
+    markers, right = observed(b, args.rank, args.attempt_b, args.field_b or args.field, args.restore_marker)
     if (left[0]["rank"], left[0]["local_rank"]) != (right[0]["rank"], right[0]["local_rank"]):
         raise ValueError("进程视角不同，请指定同一 Rank")
     boundary = args.boundary
-    same_source = [m for m in markers if m["file"] == right[0]["file"] and m["rank"] == right[0]["rank"]]
+    same_source = [m for m in markers if all(m.get(k) == right[0].get(k) for k in ("file", "rank", "local_rank", "attempt"))]
     if same_source and right[0].get("line") is not None:
         line = same_source[-1]["line"]
         right = [r for r in right if r["line"] > line]
@@ -92,6 +94,9 @@ def paired_logs(a, b, args):
                                         if not logs.finite(ref[k]) or not logs.finite(row[k]) or ref[k] != row[k]},
                                compared=common))
     return dict(restore_messages=markers, first_metric=right[0], common_steps=len(shared),
+                comparable_steps=sum(bool(s["compared"]) for s in shared),
+                failed_restore=any(m["failed"] for m in markers),
+                same_stream_marker=bool(same_source),
                 first_difference=next((s for s in shared if s["changes"]), None),
                 first_common=shared[0] if shared else None, first_after_boundary_observed=(
                     None if boundary is None else right[0]["step"] == boundary+1))
@@ -103,7 +108,7 @@ def is_log(path):
             return False
         return not any(p.suffix in {".pt", ".pth", ".ckpt", ".bin", ".safetensors", ".distcp"}
                        for p in path.iterdir())
-    return path.name.lower().removesuffix(".gz").endswith((".log", ".out", ".txt", ".err", ".jsonl", ".ndjson"))
+    return path.name.lower().removesuffix(".gz").endswith((".log", ".out", ".txt", ".err", ".jsonl", ".ndjson", ".csv", ".tsv"))
 
 
 def analyze(args):
@@ -112,6 +117,11 @@ def analyze(args):
         raise ValueError("更新后状态或补充日志必须两侧同时提供")
     if args.boundary is not None and args.boundary < 0:
         raise ValueError("训练边界应为非负整数")
+    if (args.field or args.field_b or args.restore_marker is not None) and not (
+            args.logs or args.log_a or (is_log(a) and is_log(b))):
+        raise ValueError("字段和恢复标记仅用于日志")
+    if args.restore_marker is not None and not args.restore_marker.strip():
+        raise ValueError("恢复日志标记不能为空")
     if a.is_file() and a.suffix == ".json" and a.name != "trainer_state.json" and not args.logs:
         if args.after_a or args.log_a:
             raise ValueError("单步采集记录已经包含更新前后的状态")
@@ -165,6 +175,12 @@ def analyze(args):
                        f"共同步 {data['common_steps']}")
         for item in data["restore_messages"][:6]:
             details.append(f"{logs.where(item)}　{'疑似失败' if item['failed'] else '恢复相关记录'}")
+        if data["failed_restore"]:
+            warnings.append("日志存在疑似恢复失败，核对是否从头训练、跳过状态或回退至其他检查点")
+        if not data["same_stream_marker"]:
+            warnings.append("未找到与候选指标同一进程、同一尝试的恢复标记")
+        if not data["comparable_steps"]:
+            warnings.append("缺少同时记录了相同指标的共同步，不能判断数值连续性")
         if data["first_difference"]:
             diff = data["first_difference"]
             details.append(f"首个可见变化 step {diff['step']}　{diff['changes']}　{diff['a']}，{diff['b']}")
@@ -186,6 +202,10 @@ def main():
     parser.add_argument("--max-entry-mib", type=int, default=2048, help="DCP 单条记录上限")
     parser.add_argument("--logs", action="store_true", help="按原始日志比较两次运行")
     parser.add_argument("--json", action="store_true")
+    logs.add_fields(parser, paired=True, targets={"loss", "grad_norm", "lr", "loss_scale", "skipped", "tps",
+                                                "step_s", "step_ms", "step_us", "phase", "consumed_samples",
+                                                "consumed_tokens"})
+    parser.add_argument("--restore-marker", help="已核实的自定义恢复标记，原样查找")
     args = parser.parse_args()
     try:
         logs.report(analyze(args), args.json)

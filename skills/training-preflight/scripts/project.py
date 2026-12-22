@@ -89,7 +89,7 @@ def simple_batch(application, doc, world, dp, issues, warnings):
     return preflight.fixed_batch(world, dp, local, acc, total)
 
 
-def observe(path, attempt):
+def observe(path, attempt, mapping=None):
     ranks, worlds, streams = set(), set(), {}
     attempts, problems = set(), []
     metrics = 0
@@ -97,7 +97,7 @@ def observe(path, attempt):
         if file.name.removesuffix(".gz") == "trainer_state.json":
             # Trainer history is not process liveness.
             continue
-        for meta, line in logs.lines(file):
+        for meta, line in logs.lines(file, mapping):
             if attempt is not None and meta["attempt"] != attempt:
                 continue
             attempts.add(meta["attempt"])
@@ -107,6 +107,13 @@ def observe(path, attempt):
             if found:
                 worlds.add(int(found[1]))
             row = logs.metric_line(meta, line)
+            if row and row.get("phase") in ("eval", "validation"):
+                continue
+            if row and "world_size" in row:
+                n = row["world_size"]
+                if not logs.finite(n) or n < 1 or int(n) != n:
+                    raise ValueError("日志中的 world size 需要正整数")
+                worlds.add(int(n))
             if row and any(k in row for k in ("loss", "grad_norm", "step_s", "tps")):
                 metrics += 1
                 key = (file, row["rank"], row["local_rank"], row["attempt"])
@@ -197,7 +204,7 @@ def analyze(args):
         if "world_size" in doc:
             worlds["config"] = preflight.integer(doc["world_size"], "world_size")
     if args.log:
-        seen = result["observed"] = observe(args.log, args.attempt)
+        seen = result["observed"] = observe(args.log, args.attempt, args.field)
         details.append(f"日志可见全局 Rank {len(seen['ranks'])} 个，训练指标 {seen['metrics']} 行")
         if len(seen["world_sizes"]) > 1:
             issues.append("日志记录了多个 world size，请核对弹性重启")
@@ -302,7 +309,10 @@ def main():
     parser.add_argument("--job", help="sacct JobIDRaw")
     parser.add_argument("--clocks-aligned", action="store_true")
     parser.add_argument("--json", action="store_true")
+    logs.add_fields(parser, targets={"phase", "loss", "grad_norm", "step_s", "step_ms", "step_us", "tps", "world_size"})
     args = parser.parse_args()
+    if args.field and not args.log:
+        parser.error("--field 仅用于 --log 指定的原始日志")
     try:
         result = analyze(args)
         logs.report(result, args.json)

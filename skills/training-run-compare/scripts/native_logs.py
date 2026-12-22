@@ -1,4 +1,6 @@
 """Read a run in place. Keep provenance and never evaluate training code or shell text."""
+import argparse
+import csv
 import gzip
 import json
 import math
@@ -49,6 +51,153 @@ KEYS = {"loss_metrics/global_avg_loss": "loss", "time_metrics/end_to_end(s)": "s
         "throughput(tps)": "tps", "memory/max_reserved(GiB)": "memory_gib", "mfu(%)": "mfu"}
 
 
+IDENTITY = {"rank", "attempt", "local_rank", "step"}
+SCALE = {"step_ms": ("step_s", 1000), "step_us": ("step_s", 1000000),
+         "memory_mib": ("memory_gib", 1024), "memory_bytes": ("memory_gib", 2**30)}
+TARGETS = set(FIELDS) | IDENTITY | set(SCALE) | {"step_s", "phase"}
+
+
+def add_fields(parser, *, paired=False, targets=None):
+    """Explicit projection of user-defined logger keys. No expressions or code."""
+    names = sorted(TARGETS if targets is None else IDENTITY | set(targets))
+
+    class Bind(argparse.Action):
+        def __call__(self, parser, namespace, item, option_string=None):
+            dest, sep, key = item.partition("=")
+            current = dict(getattr(namespace, self.dest) or {})
+            if not sep or dest not in names or not re.fullmatch(r"[\w./() %:+-]{1,128}", key) or key != key.strip():
+                parser.error(f"{option_string} 需要 目标字段=原始键，支持 {', '.join(names)}")
+            def target(k):
+                return SCALE.get(k, (k, 1))[0]
+            if key in current.values() or any(target(x) == target(dest) for x in current):
+                parser.error("字段或单位重复，不能把同一来源或同一指标绑定多次")
+            current[dest] = key
+            setattr(namespace, self.dest, current)
+
+    parser.add_argument("--field", action=Bind, metavar="DEST=KEY",
+                        help="按原打印字段选取指标，可重复。支持 " + ", ".join(names))
+    if paired:
+        parser.add_argument("--field-b", action=Bind, metavar="DEST=KEY",
+                            help="对照侧独立字段表，省略时沿用 --field")
+
+
+def unique(pairs):
+    obj = {}
+    for key, value in pairs:
+        if key in obj:
+            raise ValueError("日志中存在重复 JSON 键")
+        obj[key] = value
+    return obj
+
+
+def lookup(obj, name):
+    """Allow a literal key or an unambiguous dotted path through objects."""
+    if "." not in name:
+        return obj.get(name)
+    node = obj
+    for part in name.split("."):
+        if not isinstance(node, dict) or part not in node:
+            return obj.get(name)
+        node = node[part]
+    if name in obj:
+        raise ValueError(f"日志里同时存在键和嵌套路径 {name}")
+    return node
+
+
+def extract(line, key, dest):
+    pattern = (r"(?<![\w./-])" + re.escape(key) + r"(?:\s*[:=]\s*|\s+)"
+               + (r"([a-zA-Z_]+)" if dest == "phase" else "(" + NUM + ")")
+               + r"(ms|us|s|GiB|MiB|B)?(?![\w.])")
+    matches = list(re.finditer(pattern, line))
+    if len(matches) > 1:
+        raise ValueError(f"日志行多次出现 {key}，不能确定对应值")
+    if not matches:
+        return None
+    hit = matches[0]
+    unit = {"step_s": "s", "step_ms": "ms", "step_us": "us", "memory_gib": "GiB",
+            "memory_mib": "MiB", "memory_bytes": "B"}.get(dest)
+    if hit[2] and hit[2] != unit:
+        raise ValueError(f"{key} 原始单位与 {dest} 不一致")
+    return hit[1]
+
+
+def project(mapping, meta, obj, line=""):
+    """Use only the named measurements. Keep source identity and step/phase context."""
+    result = {}
+    if not isinstance(obj, dict):
+        obj = None
+    if obj is not None:
+        for name in ("rank", "local_rank", "attempt", "phase"):
+            if name in obj:
+                result[name] = obj[name]
+        result["step"] = next((obj[k] for k in ("step", "global_step", "iteration", "train/global_step")
+                               if k in obj), None)
+    else:
+        step = STEP.search(line)
+        result["step"] = int(step[1].replace(",", "")) if step else None
+        phase = re.search(r"\bphase\s*[:=]\s*(\w+)", line, re.I)
+        if phase:
+            result["phase"] = phase[1].lower()
+        elif re.search(r"\b(?:validation|evaluation|eval_loss|eval loss)\b", line, re.I):
+            result["phase"] = "eval"
+    for dest, source in mapping.items():
+        value = lookup(obj, source) if obj is not None else extract(line, source, dest)
+        if value is None or value == "":
+            if dest == "step":
+                result.pop("step", None)
+            continue
+        name, scale = SCALE.get(dest, (dest, 1))
+        if dest in IDENTITY:
+            value = integer(value, dest)
+            if dest != "step" and result.get(dest) is not None and integer(result[dest], dest) != value:
+                raise ValueError(f"{where(meta)} 的 {dest} 与已有标识冲突")
+        elif dest != "phase":
+            if isinstance(value, (dict, list)):
+                raise ValueError(f"{where(meta)} 的 {source} 不是标量")
+            try:
+                value = scalar(value)
+            except (TypeError, ValueError) as exc:
+                raise ValueError(f"{where(meta)} 的 {source} 不是数值") from exc
+            if finite(value) and scale != 1:
+                value /= scale
+        result[name] = value
+    if result.get("phase") not in ("train", "warmup", "steady", "eval", "validation", "evaluation"):
+        result.pop("phase", None)
+    elif result["phase"] == "evaluation":
+        result["phase"] = "eval"
+    return result
+
+
+def source_rows(src, path, mapping):
+    if mapping and path.name.lower().removesuffix(".gz").endswith((".csv", ".tsv")):
+        delimiter = "\t" if path.name.lower().removesuffix(".gz").endswith(".tsv") else ","
+        reader = csv.reader(src, delimiter=delimiter, strict=True)
+        try:
+            fields = next(reader, [])
+            if not fields or len(set(fields)) != len(fields):
+                raise ValueError(f"{path} 表头为空或有重复列")
+            for values in reader:
+                if not values:
+                    continue
+                if len(values) != len(fields):
+                    raise ValueError(f"{path}:{reader.line_num} 列数与表头不符")
+                yield reader.line_num, json.dumps(dict(zip(fields, values)), ensure_ascii=False)
+        except csv.Error as exc:
+            raise ValueError(f"{path} 表格格式不完整") from exc
+        return
+    yield from enumerate(src, 1)
+
+
+def projected(line, meta, mapping):
+    obj = None
+    if line.startswith("{"):
+        try:
+            obj = json.loads(line, object_pairs_hook=unique)
+        except json.JSONDecodeError as exc:
+            raise ValueError(f"{where(meta)} JSON 行格式不完整") from exc
+    return project(mapping, meta, obj, line)
+
+
 def files(path, match):
     """An explicit file wins. Directory discovery is sorted and never follows symlinks."""
     path = Path(path)
@@ -67,7 +216,7 @@ def files(path, match):
                          and not (root / d).is_symlink())
         for name in sorted(names):
             candidate = root / name
-            if not name.startswith(".") and match(candidate) and not candidate.is_symlink() and candidate.is_file():
+            if not name.startswith(".") and not candidate.is_symlink() and candidate.is_file() and match(candidate):
                 found.append(candidate)
     return found
 
@@ -107,15 +256,18 @@ def origin(path):
     return attempt, local, rank
 
 
-def lines(path):
+def lines(path, mapping=None):
     attempt, local, file_rank = origin(path)
     with opener(path) as src:
-        for n, raw in enumerate(src, 1):
+        for n, raw in source_rows(src, path, mapping):
             line = ANSI.sub("", raw).strip()
             if not line:
                 continue
-            label = RANK.search(re.sub(r"\blocal[ _-]rank", "localrank", line[:200], flags=re.I))
-            loc = LOCAL.search(line[:200])
+            context = "" if line.startswith("{") else line[:200]
+            context = re.sub(r"\b(?:local[ _-]|(?:peer|remote|source|target|from|for|to) +)rank", "localrank",
+                             context, flags=re.I)
+            label = RANK.search(context)
+            loc = LOCAL.search(line[:200]) if not line.startswith("{") else None
             rank = int(label[1]) if label else file_rank
             time = STAMP.search(line[:150])
             number = re.search(r"\battempt\s*[:=]\s*(\d+)", line, re.I)
@@ -124,9 +276,27 @@ def lines(path):
                 raise ValueError(f"{path}:{n} 尝试编号与目录不一致")
             if label and file_rank is not None and rank != file_rank:
                 raise ValueError(f"{path}:{n} 进程标记与文件名不一致")
-            yield dict(file=str(path), line=n, attempt=row_attempt, rank=rank,
-                       local_rank=int(loc[1] or loc[2]) if loc else local,
-                       time=time[0] if time else None), line
+            meta = dict(file=str(path), line=n, attempt=row_attempt, rank=rank,
+                        local_rank=int(loc[1] or loc[2]) if loc else local,
+                        time=time[0] if time else None)
+            if mapping:
+                values = projected(line, meta, mapping)
+                meta["projection"] = values
+            elif line.startswith("{"):
+                try:
+                    doc = json.loads(line)
+                except ValueError:
+                    doc = None
+                values = doc if isinstance(doc, dict) else {}
+            else:
+                values = {}
+            for field in ("rank", "local_rank", "attempt"):
+                if values.get(field) is not None:
+                    actual = integer(values[field], field)
+                    if meta[field] is not None and meta[field] != actual:
+                        raise ValueError(f"{path}:{n} 的 {field} 与文件或日志冲突")
+                    meta[field] = actual
+            yield meta, line
 
 
 def scalar(value):
@@ -173,12 +343,15 @@ def structured(obj, meta):
                 raise ValueError(f"{meta['file']} 的 {field} 对应多个值")
             num = scalar(value)
             row[field] = num / 1000 if key == "step_ms" and finite(num) else num
-    if obj.get("phase") in ("warmup", "steady", "eval", "validation"):
-        row["phase"] = obj["phase"]
+    if obj.get("phase") in ("warmup", "steady", "eval", "validation", "evaluation"):
+        row["phase"] = "eval" if obj["phase"] == "evaluation" else obj["phase"]
     return row if (set(FIELDS) | {"step_s"}) & row.keys() else None
 
 
 def metric_line(meta, line):
+    if "projection" in meta:
+        context = dict(meta)
+        return structured(context.pop("projection"), context)
     if line.startswith("{"):
         try:
             obj = json.loads(line)
@@ -212,7 +385,7 @@ def metric_line(meta, line):
     return row if (set(FIELDS) | {"step_s"}) & row.keys() else None
 
 
-def records(path):
+def records(path, mapping=None):
     if path.name.lower().removesuffix(".gz") == "trainer_state.json":
         with opener(path) as src:
             data = json.load(src)
@@ -222,21 +395,23 @@ def records(path):
         for n, item in enumerate(data["log_history"]):
             meta = dict(file=str(path), line=None, history_index=n, time=None, attempt=attempt,
                         rank=rank, local_rank=local)
+            if mapping:
+                item = project(mapping, meta, item)
             row = structured(item, meta)
-            if row:
+            if row and row.get("phase") not in ("eval", "validation"):
                 yield row
         return
-    for meta, line in lines(path):
+    for meta, line in lines(path, mapping):
         row = metric_line(meta, line)
         if row and row.get("phase") not in ("eval", "validation"):
             yield row
 
 
-def streams(path, *, rank=None, attempt=None, fields=(), start=None, end=None):
+def streams(path, *, rank=None, attempt=None, fields=(), start=None, end=None, mapping=None):
     """A retried step, another file or a different rank never silently overwrites a row."""
     streams_by_id = {}
     for source in log_files(path):
-        for row in records(source):
+        for row in records(source, mapping):
             if rank is not None and row["rank"] != rank:
                 continue
             if attempt is not None and row["attempt"] != attempt:

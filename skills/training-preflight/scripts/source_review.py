@@ -1,6 +1,5 @@
 """Find places worth reading in unfamiliar training code. Never import, execute or print source."""
 import ast
-from pathlib import Path
 import os
 import re
 
@@ -16,6 +15,7 @@ KINDS = {
                     "set_device", "fully_shard", "DistributedDataParallel", "Accelerator", "prepare"},
     "data": {"DataLoader", "DistributedSampler", "get_batch", "load_dataset", "get_dataloaders"},
     "update": {"backward", "step", "optimizer_step", "apply_gradients", "zero_grad", "clip_grad_norm_"},
+    "schedule": set(),
     "state": {"load_state_dict", "save_checkpoint", "load_checkpoint", "save", "load", "restore", "save_state"},
     "report": {"log_metrics", "add_scalar", "record_function", "log", "print", "info"},
 }
@@ -39,7 +39,10 @@ def site(node):
         if leaf in LOOKUP:
             # Do not unparse arguments, which can contain confidential data.
             owner = getattr(getattr(func, "value", None), "id", "")
-            return LOOKUP[leaf], (owner + "." if owner else "") + leaf
+            if not owner:
+                owner = getattr(getattr(func, "value", None), "attr", "")
+            kind = "schedule" if leaf == "step" and "schedul" in owner.lower() else LOOKUP[leaf]
+            return kind, (owner + "." if owner else "") + leaf
     return None
 
 
@@ -123,7 +126,7 @@ def describe(inventory):
     for label, key in (("环境清单", "manifests"), ("启动候选", "launchers")):
         for name in inventory[key][:3]:
             details.append(f"{label}　{name}")
-    for key, label in zip(KINDS, ("入口", "配置", "分布式", "数据", "更新", "状态", "记录")):
+    for key, label in zip(KINDS, ("入口", "配置", "分布式", "数据", "更新", "调度器", "状态", "记录")):
         matches = [p for p in inventory["sites"] if p["kind"] == key]
         for p in matches[:2]:
             details.append(f"源码候选 {label}　{p['file']}:{p['line']}　{p['symbol']}")

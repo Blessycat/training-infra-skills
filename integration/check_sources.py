@@ -27,7 +27,10 @@ for name, path, expected in (
     test.assertTrue(expected.issubset(kinds), (name, expected - kinds))
     lines = file.read_text(encoding="utf-8").splitlines()
     steps = [s["line"] for s in sites if s["kind"] == "update" and s["symbol"].endswith(".step")]
-    test.assertTrue(steps)
+    expected_steps = {"nanoGPT": [311], "ImageNet": [348], "Accelerate": [168]}
+    test.assertEqual(steps, expected_steps[name])
+    if name != "nanoGPT":
+        test.assertTrue(any(s["kind"] == "schedule" for s in sites))
     for n in steps:
         test.assertIn(".step(", lines[n - 1])
     print(f"{name}: generic, {len(sites)} source sites, step calls on lines {steps}, runtime unverified")

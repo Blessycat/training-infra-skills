@@ -113,8 +113,12 @@ def load_steps(args):
     else:
         tables, traces = [], []
     mode = args.kind
+    if mode == "auto" and args.field:
+        mode = "logs"
     if mode == "auto":
         mode = "ascend" if tables else "trace" if traces else "logs"
+    if args.field and mode != "logs":
+        raise ValueError("--field 仅适用于日志")
     data, files = {}, {}
 
     def accept(rank, file):
@@ -135,7 +139,7 @@ def load_steps(args):
                 data[rank] = series
     else:
         attempts = set()
-        for stream in logs.streams(root, attempt=args.attempt, fields=("step_s",)):
+        for stream in logs.streams(root, attempt=args.attempt, fields=("step_s",), mapping=args.field):
             head = stream[0]
             rank = head["rank"]
             if rank is None:
@@ -230,7 +234,10 @@ def main():
     parser.add_argument("--aligned-steps", action="store_true")
     parser.add_argument("--ep-ranks", help="EP 局部序号对应的全局 Rank 列表")
     parser.add_argument("--json", action="store_true")
+    logs.add_fields(parser, targets={"step_s", "step_ms", "step_us", "phase"})
     args = parser.parse_args()
+    if args.field and not args.source:
+        parser.error("--field 需要提供日志路径")
     try:
         logs.report(analyze(args), args.json)
     except (ValueError, OSError, KeyError, TypeError, OverflowError, RecursionError,
