@@ -42,7 +42,12 @@ class DistributedRun(unittest.TestCase):
         preflight = cli("training-preflight", ".", "--log", "logs", "--devices-per-node", 2)
         self.assertEqual(preflight["observed"]["ranks"], [0, 1])
         self.assertEqual(preflight["observed"]["metrics"], 6)
-        self.assertEqual(preflight["recipe"]["mesh"]["dp"], 2)
+        self.assertEqual(preflight["adapter"], "generic")
+        self.assertIn("distributed", {s["kind"] for s in preflight["source_review"]["sites"]})
+        self.assertNotIn("recipe", preflight)
+        # Our fixture deliberately follows the TorchTitan layout. Check opt-in independently.
+        layout = cli("training-preflight", ".", "--devices-per-node", 2, "--framework", "torchtitan")
+        self.assertEqual(layout["recipe"]["mesh"]["dp"], 2)
         self.assertEqual(cli("training-failure-triage", "logs", "--world-size", 2)["logs"]["missing"], [])
         self.assertEqual(cli("training-numerics-debug", "logs")["events"], [])
         comparison = cli("training-run-compare", "logs", "logs", "--rank-a", 0, "--rank-b", 0)

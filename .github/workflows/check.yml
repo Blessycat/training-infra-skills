@@ -42,6 +42,42 @@ jobs:
       - name: Inspect the project without importing TorchTitan
         if: matrix.python == '3.12'
         run: python3 -IB integration/check_upstream.py upstream-torchtitan
+      - name: Read training source from karpathy/nanoGPT
+        if: matrix.python == '3.12'
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          repository: karpathy/nanoGPT
+          ref: 3adf61e154c3fe3fca428ad6bc3818b27a3b8291
+          persist-credentials: false
+          path: upstream-nanogpt
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /train.py
+      - name: Read training source from pytorch/examples
+        if: matrix.python == '3.12'
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          repository: pytorch/examples
+          ref: acc295dc7b90714f1bf47f06004fc19a7fe235c4
+          persist-credentials: false
+          path: upstream-examples
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /imagenet/main.py
+      - name: Read training source from huggingface/accelerate
+        if: matrix.python == '3.12'
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          repository: huggingface/accelerate
+          ref: b68a944facaa1462d92ec05b88e9f9215dc0628d
+          persist-credentials: false
+          path: upstream-accelerate
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /examples/nlp_example.py
+      - name: Verify unfamiliar training sources without executing projects
+        if: matrix.python == '3.12'
+        run: python3 -IB integration/check_sources.py
       - name: Read public NVIDIA Flight Recorder test data
         if: matrix.python == '3.12'
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6

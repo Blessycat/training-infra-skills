@@ -11,6 +11,7 @@ import native_logs as logs
 import preflight
 import project_config
 import startup
+import source_review
 
 
 def choose(paths, option):
@@ -129,10 +130,13 @@ def observe(path, attempt):
 def analyze(args):
     root = args.project.resolve()
     script, config = args.script, args.config
+    inventory = source_review.review(root, args.entry)
+    if args.framework == "generic" and (args.recipe_module or args.recipe_name):
+        raise ValueError("generic 模式不能选择 TorchTitan 配方")
     if root.is_file():
         if root.suffix.lower() in {".toml", ".json", ".yaml", ".yml"}:
             config = root
-        else:
+        elif root.suffix != ".py":
             script = root
         root = root.parent
     elif not root.is_dir():
@@ -141,6 +145,12 @@ def analyze(args):
         script = choose(logs.files(root, script_candidate), "--script")
     issues, warnings, details, application = [], [], [], []
     result = dict(schema="training-preflight/project/v1", details=details, blockers=issues, warnings=warnings)
+    result["source_review"] = inventory
+    details.extend(source_review.describe(inventory))
+    if inventory["python_candidates"]:
+        warnings.append("源码位置仅供阅读，需沿真实调用链核实配置覆盖、设备、取数与更新")
+    if inventory["partial"]:
+        warnings.append("源码清单受扫描上限或解析失败影响。可用 --entry 缩小到已确认入口")
     worlds = {}
     if args.world_size is not None:
         worlds["--world-size"] = preflight.integer(args.world_size, "world_size")
@@ -160,11 +170,21 @@ def analyze(args):
                 warnings.append("未在工程根目录或脚本所在目录找到训练入口，请核对工作目录和容器挂载")
     else:
         warnings.append("缺少可识别的启动脚本，未核对实际启动器")
+    # A section named training or parallelism says nothing about the implementation.
+    titan_entry = bool(application and application[0] in {"torchtitan.train", "torchtitan/train.py"})
+    explicit_recipe = bool(args.recipe_module or args.recipe_name)
+    titan = args.framework == "torchtitan" or (args.framework == "auto" and (titan_entry or explicit_recipe))
+    result["adapter"] = "torchtitan" if titan else "generic"
+    result["adapter_source"] = ("explicit" if args.framework != "auto" or explicit_recipe else
+                                "entrypoint" if titan else "no_framework_assumed")
+    details.append("配置检查　" + ("TorchTitan" if titan else "通用字段"))
     doc = {}
-    if not config:
+    if not config and titan:
         doc, config = project_config.resolve_titan(root, application, args, warnings)
     if not config and args.project.is_dir() and not (args.recipe_module or args.recipe_name):
         config = choose(logs.files(root, recipe_candidate), "--config")
+    if config and config.suffix.lower() == ".py" and not doc and not titan:
+        warnings.append("Python 配置需沿调用链读取，未执行配置。可用 --entry 定位代码")
     if config:
         result["config"] = str(config)
         if config.stat().st_size > 8 * 2**20:
@@ -192,7 +212,8 @@ def analyze(args):
         warnings.append("日志步号不能证明参数已更新，采样间隔内的首次更新时刻未知")
     else:
         warnings.append("尚未核对运行日志")
-    if not (config or script or args.log or args.accounting):
+    if not (config or script or args.log or args.accounting or inventory["python_candidates"]
+            or inventory["launchers"] or inventory["manifests"]):
         raise ValueError("未发现启动脚本或支持的配方，请明确给出 --script、--config 或 --log")
     result["world_sources"] = worlds
     if len(set(worlds.values())) > 1:
@@ -207,7 +228,7 @@ def analyze(args):
     if not world:
         warnings.append("world size 未知，用 --world-size 提供生效的全局进程数")
     elif len(set(worlds.values())) == 1:
-        if config and ("parallelism" in doc or "training" in doc):
+        if config and titan and ("parallelism" in doc or "training" in doc):
             recipe = preflight.inspect(raw, world, document=doc)
             if config.suffix == ".py":
                 recipe["file_only"] = True
@@ -215,6 +236,8 @@ def analyze(args):
                 warnings.append("启动命令含配方覆盖参数，文件值不能代表最终配置")
                 recipe["file_only"] = True
         else:
+            if not titan and ("training" in doc or "parallelism" in doc):
+                warnings.append("自定义嵌套配置未套用框架约束。沿源码核对并行组和批量，确认使用 TorchTitan 后可指定 --framework torchtitan")
             recipe = simple_batch(application, doc, world, args.data_replicas, issues, warnings)
         if recipe:
             result["recipe"] = recipe
@@ -271,6 +294,9 @@ def main():
         parser.add_argument("--" + name, type=Path)
     for name in ("devices-per-node", "world-size", "devices", "data-replicas", "attempt"):
         parser.add_argument("--" + name, type=int)
+    parser.add_argument("--entry", type=Path, help="限定源码导航范围，不执行文件")
+    parser.add_argument("--framework", choices=("auto", "generic", "torchtitan"), default="auto",
+                        help="默认根据启动入口启用专项检查，无法判断时保留通用检查")
     parser.add_argument("--recipe-module", help="TorchTitan 配方模块名")
     parser.add_argument("--recipe-name", help="TorchTitan 配置函数名")
     parser.add_argument("--job", help="sacct JobIDRaw")

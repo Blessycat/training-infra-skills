@@ -35,7 +35,8 @@ class ProjectTests(unittest.TestCase):
         t = self.root / "jobs.txt"
         t.write_text("JobIDRaw|Submit|Eligible|Start|End\n"
                      "55|2026-04-25T12:58:00Z|2026-04-25T12:59:00Z|2026-04-25T13:00:00Z|Unknown\n")
-        result = self.cli("--log", self.log, "--job", 55, "--accounting", t, "--clocks-aligned")
+        result = self.cli("--log", self.log, "--job", 55, "--accounting", t, "--clocks-aligned",
+                          "--framework", "torchtitan")
         self.assertTrue(result["config"].endswith("run.json"))
         self.assertEqual(result["launch"]["devices"], 8)
         self.assertEqual(result["recipe"]["mesh"]["dp"], 2)

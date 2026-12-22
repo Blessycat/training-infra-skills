@@ -1,0 +1,74 @@
+"""Unfamiliar projects must remain inspectable without adopting a framework's defaults."""
+import json
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+
+S = Path(__file__).resolve().parents[1]
+
+
+class Review(unittest.TestCase):
+    def setUp(self):
+        box = tempfile.TemporaryDirectory()
+        self.addCleanup(box.cleanup)
+        self.root = Path(box.name)
+        self.code = self.root / "engine.py"
+        self.code.write_text("from pathlib import Path\nPath('BAD').touch()\n"
+                             "def train_step(opt):\n    opt.step()\n"
+                             "if __name__ == '__main__':\n    args = parse_args()\n"
+                             "    log('sensitive literal')\n    init_process_group()\n")
+        self.config = self.root / "custom.json"
+        self.config.write_text('{"training":{"local_batch_size":2},"parallelism":{"policy":"internal"},'
+                               '"checkpoint":{"enable":false},"comm":{"backend":"fake"}}')
+
+    def check(self, *args, code=0):
+        p = subprocess.run([sys.executable, "-B", str(S / "scripts/project.py"), *map(str, args), "--json"],
+                           cwd=self.root, capture_output=True, text=True)
+        self.assertEqual(p.returncode, code, p.stderr + p.stdout)
+        self.assertFalse((self.root / "BAD").exists())
+        self.assertNotIn("sensitive literal", p.stdout + p.stderr)
+        return json.loads(p.stdout) if code != 2 else p.stderr
+
+    def test_direct_python_and_project(self):
+        (self.root / "pyproject.toml").touch()
+        (self.root / "serve.sh").write_text("myrunner start engine.py --settings custom.json")
+        for path in (self.code, self.root):
+            item = self.check(path)
+            self.assertEqual(item["status"], "unverified")
+            self.assertNotIn("launch", item)
+            self.assertEqual(item["adapter"], "generic")
+            self.assertFalse(item["world_sources"])
+            sites = item["source_review"]["sites"]
+            self.assertIn((4, "opt.step"), [(s["line"], s["symbol"]) for s in sites])
+            self.assertEqual({s["kind"] for s in sites}, {"entry", "config", "report", "distributed", "update"})
+        self.assertEqual(item["source_review"]["manifests"], [str(self.root / "pyproject.toml")])
+
+    def test_common_fields_do_not_select_a_framework(self):
+        (self.root / "job.sh").write_text("torchrun --standalone --nproc-per-node=2 engine.py --config custom.json\n")
+        result = self.check(self.root)
+        self.assertEqual(result["world_sources"], {"launcher": 2})
+        self.assertEqual(result["adapter"], "generic")
+        self.assertNotIn("recipe", result)
+        self.assertFalse(result["blockers"])
+        explicit = self.check(self.root, "--framework", "torchtitan", code=1)
+        self.assertTrue(any("comm.backend" in item for item in explicit["blockers"]))
+
+    def test_entrypoint_and_explicit_generic(self):
+        (self.root / "job.sh").write_text("torchrun --standalone --nproc-per-node=2 -m torchtitan.train --config custom.json\n")
+        self.assertEqual(self.check(self.root, code=1)["adapter_source"], "entrypoint")
+        generic = self.check(self.root, "--framework", "generic")
+        self.assertFalse(generic["blockers"])
+        self.assertEqual(generic["adapter_source"], "explicit")
+
+    def test_bounded_source_and_scope(self):
+        (self.root / "broken.py").write_text("broken.\n")
+        (self.root / "link.py").symlink_to(self.code)
+        item = self.check(self.root)["source_review"]
+        self.assertTrue(item["partial"])
+        self.assertEqual(item["python_candidates"], 2)
+        self.assertEqual(item["skipped"][0]["reason"], "SyntaxError")
+        narrowed = self.check(self.root, "--entry", self.code)["source_review"]
+        self.assertFalse(narrowed["partial"])
+        self.assertIn("--entry", self.check(self.root, "--entry", __file__, code=2))
