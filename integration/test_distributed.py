@@ -56,10 +56,19 @@ class DistributedRun(unittest.TestCase):
         for directory in ("logs", "traces"):
             timing = cli("training-rank-skew", directory)["timing"]
             self.assertEqual(timing["complete"], [1, 2, 3])
+        custom = cli("training-rank-skew", "traces", "--step-prefix", "update/", "--ranks", "0,1")
+        self.assertEqual(custom["timing"]["complete"], [1, 2, 3])
         for rank in (0, 1):
             source = f"traces/rank{rank}.pt.trace.json"
             windows = cli("training-step-analysis", source, "--step", 2)["windows"]
             self.assertGreater(windows[0]["host_next_us"], 0)
+            labels = cli("training-step-analysis", source, "--inspect")["annotations"]
+            self.assertIn("fetch_from_queue", {v["name"] for v in labels})
+            local = cli("training-step-analysis", source, "--step-prefix", "update/", "--step", 2,
+                        "--input-marker", "fetch_from_queue")["windows"][0]
+            self.assertEqual(local["step"], 2)
+            self.assertGreaterEqual(local["host_next_us"], windows[0]["host_next_us"])
+            self.assertLessEqual(local["window_us"], windows[0]["window_us"])
             view = cli("fsdp2-profile-analysis", source, "--inspect")
             self.assertTrue(any(item["fsdp_markers"] > 0 for item in view["host_processes"].values()))
             markers = cli("fsdp2-profile-analysis", source, "--step", 2)["fsdp2"]["host_markers"]

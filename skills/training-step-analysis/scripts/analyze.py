@@ -1,7 +1,7 @@
 """Analyze input, kernel hotspots and communication in the same torch.profiler time window."""
 import argparse
 from bisect import bisect_right
-from collections import defaultdict
+from collections import Counter, defaultdict
 from decimal import DecimalException
 import gzip
 import json
@@ -45,19 +45,52 @@ def device(event):
     return str(value) if value is not None else None
 
 
+def is_input(name, args):
+    if args.input_marker:
+        return name in args.input_marker
+    return "enumerate(DataLoader)" in name or ("DataLoader" in name and "__next__" in name)
+
+
+def inventory(source):
+    # Inspect the raw categories and user annotations before assuming a naming scheme.
+    categories, labels, devices, first = Counter(), Counter(), set(), {}
+    skipped = 0
+    for index, event in events(source):
+        category = str(event.get("cat", "unknown"))
+        categories[category] += 1
+        if category in CATEGORIES and device(event) is not None:
+            devices.add(device(event))
+        if category not in CATEGORIES and category not in {"cuda_runtime", "python_function", "cpu_op"}:
+            name = event["name"]
+            if name not in labels and len(labels) == 128:
+                skipped += 1
+                continue
+            labels[name] += 1
+            first.setdefault(name, index)
+    shown = [dict(name=name[:160], count=count, first_event=first[name]) for name, count in labels.most_common()]
+    if not categories:
+        raise ValueError("未发现有名称的 X 类型完整事件，请核对导出格式")
+    return dict(schema="training-step-analysis/inventory/v1", categories=categories, annotations=shown,
+                devices=sorted(devices), skipped_annotations=skipped,
+                summary=f"完整事件 {sum(categories.values())} 个，设备 {sorted(devices)}，类别 {dict(categories)}",
+                details=[f"事件 {a['first_event']}　{a['name']!r}　出现 {a['count']} 次" for a in shown[:32]],
+                warnings=["只列出部分标记名称。应对照打点代码核实边界和单位"])
+
+
 def discover(source, args):
+    pattern = re.compile(re.escape(args.step_prefix) + r"(\d+)") if args.step_prefix else STEP
     markers, devices, unassigned = defaultdict(list), set(), 0
     lo, hi = math.inf, -math.inf
     for index, event in events(source):
         category, name = event.get("cat"), event["name"]
-        mark = STEP.fullmatch(name)
+        mark = pattern.fullmatch(name) if category not in CATEGORIES else None
         if category in CATEGORIES:
             dev = device(event)
             if dev is not None:
                 devices.add(dev)
             else:
                 unassigned += 1
-        if mark or category in CATEGORIES or "DataLoader" in name or category == "cpu_op":
+        if mark or category in CATEGORIES or is_input(name, args) or category == "cpu_op":
             a, b = span(event)
             lo, hi = min(lo, a), max(hi, b)
         if not mark:
@@ -73,6 +106,8 @@ def discover(source, args):
     if len(devices) > 1 and args.device is None:
         raise ValueError(f"请用 --device 选择一个设备，可见设备 {sorted(devices)}")
     selected = args.device if args.device is not None else next(iter(devices), None)
+    if args.step_prefix and not markers:
+        raise ValueError("指定的步标记前缀没有匹配，请先用 --inspect 核对")
     if len(markers) > 1:
         raise ValueError(f"请用 --pid 和 --tid 选择训练线程，可见 {list(markers)[:12]}")
     thread = next(iter(markers), None)
@@ -135,16 +170,28 @@ def analyze(args):
     if not 1 <= args.top <= 100:
         raise ValueError("--top 在 1 到 100 之间")
     source = choose(args.trace)
+    if args.inspect:
+        if (args.step is not None or args.window_us or args.pid or args.tid or args.device or args.step_prefix
+                or args.comm_kernel or args.input_marker):
+            raise ValueError("--inspect 单独列出标记和设备，请另行选择分析窗口")
+        return inventory(source)
+    if any(not name.strip() for name in [*args.input_marker, *args.comm_kernel, args.step_prefix or "_"]):
+        raise ValueError("自定义标记不能为空")
     windows, thread, selected, unassigned = discover(source, args)
+    matched_inputs, matched_comms = set(), set()
     chunks, ends = [[] for _ in windows], [w[1] for w in windows]
     for index, event in events(source):
         category, name = event.get("cat"), event["name"]
         if category in CATEGORIES and selected is not None and device(event) == selected:
-            kind = ("communication" if COMM.search(name) else "other_kernel") if category == "kernel" else "copy"
+            comm = bool(COMM.search(name)) or name in args.comm_kernel
+            kind = ("communication" if comm else "other_kernel") if category == "kernel" else "copy"
+            if kind == "communication" and name in args.comm_kernel:
+                matched_comms.add(name)
             stream = str(event["args"].get("stream", event.get("tid", "?")))
-        elif (thread and (str(event.get("pid")), str(event.get("tid"))) == thread and
-              ("enumerate(DataLoader)" in name or ("DataLoader" in name and "__next__" in name))):
+        elif (category not in CATEGORIES and thread and (str(event.get("pid")), str(event.get("tid"))) == thread
+              and is_input(name, args)):
             kind, stream = "loader", None
+            matched_inputs.add(name)
         else:
             continue
         a, b = span(event)
@@ -156,6 +203,10 @@ def analyze(args):
             j += 1
     rows = [process_window(win, spans, selected is not None, args.top) for win, spans in zip(windows, chunks)]
     warnings = ["主机窗口按墙钟裁切，未覆盖区间不等于硬件空闲或可节省时间。"]
+    for missing, label in ((set(args.input_marker) - matched_inputs, "取数标记"),
+                           (set(args.comm_kernel) - matched_comms, "通信内核")):
+        if missing:
+            warnings.append(f"所选线程或设备未见指定的{label} {sorted(missing)}")
     if unassigned:
         warnings.append(f"{unassigned} 条设备事件缺少设备标识，已排除")
     if selected is None:
@@ -181,7 +232,9 @@ def analyze(args):
     if len(rows) > 20:
         details.append("其余窗口可用 --json 查看")
     return dict(schema="training-step-analysis/v1", summary=f"{source}　{len(rows)} 个时间窗，单位 µs",
-                source=str(source), thread=thread, device=selected, windows=rows, details=details, warnings=warnings)
+                source=str(source), thread=thread, device=selected, windows=rows, details=details, warnings=warnings,
+                selection=dict(step_prefix=args.step_prefix or "ProfilerStep#", input_markers=args.input_marker,
+                               additional_communication_kernels=args.comm_kernel))
 
 
 def main():
@@ -193,8 +246,14 @@ def main():
     selector.add_argument("--step", type=int)
     selector.add_argument("--window-us", nargs=2, type=float)
     parser.add_argument("--top", type=int, default=10)
+    parser.add_argument("--inspect", action="store_true", help="列出事件类别、标记和可见设备")
+    parser.add_argument("--step-prefix", help="自定义训练步标记的固定前缀，后接十进制步号")
+    parser.add_argument("--input-marker", action="append", default=[], help="替代默认取数标记的完整名称，可重复")
+    parser.add_argument("--comm-kernel", action="append", default=[], help="补充已核实的通信内核全名，可重复")
     parser.add_argument("--json", action="store_true")
     args = parser.parse_args()
+    if args.step_prefix == "":
+        parser.error("步标记前缀不能为空")
     try:
         result = analyze(args)
         if args.json:

@@ -39,10 +39,12 @@ def main():
                                                   batch_size=config["training"]["local_batch_size"]))
         with profile(activities=[ProfilerActivity.CPU]) as prof:
             for step in range(1, 4):
-                with record_function(f"ProfilerStep#{step}"):
+                with record_function(f"ProfilerStep#{step}"), record_function(f"update/{step}"):
                     start = time.perf_counter()
                     optimizer.zero_grad(set_to_none=True)
-                    value = model(next(loader)).square().mean()
+                    with record_function("fetch_from_queue"):
+                        batch = next(loader)
+                    value = model(batch).square().mean()
                     value.backward()
                     optimizer.step()
                     elapsed = (time.perf_counter()-start)*1000

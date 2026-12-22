@@ -61,3 +61,17 @@ class Windows(unittest.TestCase):
         self.assertIsNone(result["step"])
         self.assertEqual(result["device"]["covered_us"], 80)
         self.run_script("--step", "3", code=2)
+
+    def test_application_markers_are_literal(self):
+        self.events = [event("update.[3", 10, 100), event("enqueue", 5, 15),
+                       event("enqueue", 30, 30), event("exchange[v2]", 50, 50, "kernel", 1),
+                       event("other", 70, 20, "kernel", 1)]
+        args = ["--step-prefix", "update.[", "--input-marker", "enqueue", "--comm-kernel", "exchange[v2]"]
+        w, = self.run_script(*args, "--step", "3")
+        self.assertEqual(w["host_next_us"], 40)
+        self.assertEqual(w["device"]["communication_us"], 50)
+        self.assertEqual(w["device"]["comm_other_overlap_us"], 20)
+        self.assertEqual(w["host_next_without_device_us"], 30)
+        self.run_script("--step-prefix", "update.*", code=2)
+        self.run_script("--step-prefix", "", code=2)
+        self.run_script("--inspect", "--device", "1", code=2)
