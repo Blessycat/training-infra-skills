@@ -50,6 +50,32 @@ class ProjectLogs(unittest.TestCase):
         self.assertIsNone(row["device"])
         self.assertEqual(self.source.read_text(), self.data)
 
+    def test_group_size_before_first_update(self):
+        self.source.write_text('{"workers":3,"slot":0}\n{"slot":0,"i":1,"obj":2.0}\n')
+        pre = self.cli("preflight", ".", "--log", self.source,
+                       *fields("world_size=workers", "step=i", "rank=slot", "loss=obj"))
+        self.assertEqual(pre["world_sources"], {"log": 3})
+        self.assertEqual(pre["observed"]["metrics"], 1)
+        self.source.write_text('{"world_size":4,"rank":0}\n')
+        pre = self.cli("preflight", ".", "--log", self.source)
+        self.assertEqual(pre["world_sources"], {"log": 4})
+        self.assertEqual(pre["observed"]["metrics"], 0)
+
+    def test_phases_do_not_leak_into_steady_comparisons(self):
+        phases = ["warmup", "STEADY", "EVAL", "checkpoint", "export", "steady", "steady"]
+        self.source.write_text("".join(f"u={i} mode={phase} time=20 ms\n"
+                                       for i, phase in enumerate(phases, 1)))
+        other = self.root / "raw.jsonl"
+        other.write_text("".join(json.dumps(dict(step=i, phase=phase, step_ms=20)) + "\n"
+                                 for i, phase in enumerate(phases, 1)))
+        observed = self.cli("preflight", ".", "--log", self.source,
+                            *fields("step=u", "phase=mode", "step_ms=time"))["observed"]
+        self.assertEqual(observed["metrics"], 6)
+        result = self.cli("run-compare", other, self.source,
+                          *fields("step=u", "phase=mode", "step_ms=time", side="-b"))
+        self.assertEqual(result["window"]["common"], [2, 6, 7])
+        self.assertEqual(result["median_time_change_pct"], 0)
+
     def test_local_failure(self):
         self.source.write_text(self.data + "node_slot=2 INTERNAL_PIPE_STOP sensitive_text\n")
         result = self.cli("failure-triage", self.source, *self.ids, "--error-marker", "INTERNAL_PIPE_STOP")
@@ -89,8 +115,9 @@ class ProjectLogs(unittest.TestCase):
     def test_contradictions_are_not_silently_accepted(self):
         self.cli("numerics-debug", self.source, *self.ids, *fields("loss=obj", "lr=obj"), code=2)
         self.cli("rank-skew", self.source, *self.ids, *fields("step_s=wall", "step_us=time"), code=2)
-        self.source.write_text("node_slot=1 update_id=1 wall=30ms\n")
-        self.assertIn("单位", self.cli("rank-skew", self.source, *self.ids, *fields("step_us=wall"), code=2))
+        for duration in ("30ms", "30 ms", "30 seconds", "30 ns"):
+            self.source.write_text(f"node_slot=1 update_id=1 wall={duration}\n")
+            self.assertIn("单位", self.cli("rank-skew", self.source, *self.ids, *fields("step_us=wall"), code=2))
         self.source.write_text('{"tick":1,"n":{"val":2},"n.val":1}\n')
         self.assertIn("嵌套路径", self.cli("numerics-debug", self.source, *fields("step=tick","loss=n.val"), code=2))
         self.source.write_text('[rank2] node_slot=1 update_id=2 obj=2.5\n')

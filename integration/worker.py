@@ -52,6 +52,9 @@ def main():
                     print(f"[rank{rank}] {now} step: {step} loss: {value.item()} "
                           f"step_time: {elapsed:.5f}ms global_batch_size: {config['training']['global_batch_size']}",
                           flush=True)
+                    # Same measurements, a second project-specific spelling and time unit.
+                    print(f"node_slot={rank} update_id={step} objective={value.item()} "
+                          f"wall={elapsed*1000:.2f} us", flush=True)
         target = Path("traces") / f"rank{rank}.pt.trace.json"
         prof.export_chrome_trace(str(target))
         save({"model": model.state_dict(), "step": step, "world_size": world}, checkpoint_id="saved")

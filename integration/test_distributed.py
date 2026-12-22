@@ -53,6 +53,19 @@ class DistributedRun(unittest.TestCase):
         comparison = cli("training-run-compare", "logs", "logs", "--rank-a", 0, "--rank-b", 0)
         self.assertEqual(comparison["window"]["common"], [1, 2, 3])
         self.assertEqual(comparison["median_time_change_pct"], 0)
+        # Compare the original and project-defined records of the very same updates.
+        custom_fields = ["rank=node_slot", "step=update_id", "step_us=wall", "loss=objective"]
+        mapped = [item for pair in custom_fields for item in ("--field", pair)]
+        right = [item for pair in custom_fields for item in ("--field-b", pair)]
+        observed = cli("training-preflight", ".", "--log", "logs", *mapped)["observed"]
+        self.assertEqual((observed["metrics"], observed["ranks"]), (6, [0, 1]))
+        self.assertEqual(cli("training-rank-skew", "logs", *mapped[:-2], "--ranks", "0,1")
+                         ["timing"]["complete"], [1, 2, 3])
+        for rank in (0, 1):
+            paired = cli("training-run-compare", "logs", "logs", "--rank-a", rank, "--rank-b", rank, *right)
+            self.assertEqual(paired["window"]["common"], [1, 2, 3])
+            self.assertAlmostEqual(paired["median_time_change_pct"], 0, delta=0.002)
+            self.assertEqual(paired["a"]["loss"], paired["b"]["loss"])
         for directory in ("logs", "traces"):
             timing = cli("training-rank-skew", directory)["timing"]
             self.assertEqual(timing["complete"], [1, 2, 3])

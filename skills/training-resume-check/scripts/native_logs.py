@@ -107,7 +107,7 @@ def lookup(obj, name):
 def extract(line, key, dest):
     pattern = (r"(?<![\w./-])" + re.escape(key) + r"(?:\s*[:=]\s*|\s+)"
                + (r"([a-zA-Z_]+)" if dest == "phase" else "(" + NUM + ")")
-               + r"(ms|us|s|GiB|MiB|B)?(?![\w.])")
+               + r"(?:[ \t]*(ms|us|µs|ns|s|sec(?:onds?)?|GiB|MiB|KiB|GB|MB|KB|B)\b(?!\s*[:=]))?(?![\w.])")
     matches = list(re.finditer(pattern, line))
     if len(matches) > 1:
         raise ValueError(f"日志行多次出现 {key}，不能确定对应值")
@@ -116,7 +116,8 @@ def extract(line, key, dest):
     hit = matches[0]
     unit = {"step_s": "s", "step_ms": "ms", "step_us": "us", "memory_gib": "GiB",
             "memory_mib": "MiB", "memory_bytes": "B"}.get(dest)
-    if hit[2] and hit[2] != unit:
+    printed = {"sec": "s", "second": "s", "seconds": "s", "µs": "us"}.get(hit[2], hit[2])
+    if printed and printed != unit:
         raise ValueError(f"{key} 原始单位与 {dest} 不一致")
     return hit[1]
 
@@ -161,11 +162,18 @@ def project(mapping, meta, obj, line=""):
             if finite(value) and scale != 1:
                 value /= scale
         result[name] = value
-    if result.get("phase") not in ("train", "warmup", "steady", "eval", "validation", "evaluation"):
-        result.pop("phase", None)
-    elif result["phase"] == "evaluation":
-        result["phase"] = "eval"
     return result
+
+
+def phase_name(value):
+    if value is None:
+        return None
+    name = str(value).strip().lower()
+    if name in {"eval", "val", "validation", "evaluation", "test"}:
+        return "eval"
+    if name in {"", "train", "training"}:
+        return None  # A training row alone does not establish steady state.
+    return name if name in {"warmup", "steady", "checkpoint"} else "other"
 
 
 def source_rows(src, path, mapping):
@@ -343,8 +351,9 @@ def structured(obj, meta):
                 raise ValueError(f"{meta['file']} 的 {field} 对应多个值")
             num = scalar(value)
             row[field] = num / 1000 if key == "step_ms" and finite(num) else num
-    if obj.get("phase") in ("warmup", "steady", "eval", "validation", "evaluation"):
-        row["phase"] = "eval" if obj["phase"] == "evaluation" else obj["phase"]
+    phase = phase_name(obj.get("phase"))
+    if phase:
+        row["phase"] = phase
     return row if (set(FIELDS) | {"step_s"}) & row.keys() else None
 
 
@@ -379,9 +388,9 @@ def metric_line(meta, line):
     seconds = re.search(r"\bseconds\s*[:=]\s*(" + NUM + r")\b", line, re.I)
     if seconds and "step_s" not in row:
         row["step_s"] = scalar(seconds[1])
-    phase = re.search(r"phase\s*[:=]\s*(\w+)", line)
-    if phase:
-        row["phase"] = phase[1].lower()
+    phase = re.search(r"\bphase\s*[:=]\s*(\w+)", line, re.I)
+    if phase and phase_name(phase[1]):
+        row["phase"] = phase_name(phase[1])
     return row if (set(FIELDS) | {"step_s"}) & row.keys() else None
 
 

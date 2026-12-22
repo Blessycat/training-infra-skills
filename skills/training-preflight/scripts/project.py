@@ -1,6 +1,7 @@
 """Inspect a training project, sbatch file or recipe in place. Never import or run the target."""
 import argparse
 import csv
+import json
 from datetime import datetime
 from pathlib import Path
 import re
@@ -118,17 +119,28 @@ def observe(path, attempt, mapping=None):
             attempts.add(meta["attempt"])
             if meta["rank"] is not None:
                 ranks.add(meta["rank"])
-            found = re.search(r"\bworld[ _]size\s*[:=]\s*(\d+)\b", line, re.I)
-            if found:
-                worlds.add(int(found[1]))
+            # The process group often reports its size before the first update.
+            sizes = [meta.get("projection", {}).get("world_size")]
+            if line.startswith("{"):
+                try:
+                    event = json.loads(line)
+                except ValueError:
+                    event = None
+                if isinstance(event, dict):
+                    sizes.append(event.get("world_size"))
+            else:
+                found = re.search(r"\bworld[ _]size\s*[:=]\s*(\d+)(?![\w.])", line, re.I)
+                if found:
+                    sizes.append(found[1])
+            for size in sizes:
+                if size is not None:
+                    n = logs.scalar(size)
+                    if not logs.finite(n) or n < 1 or int(n) != n:
+                        raise ValueError("日志中的 world size 需要正整数")
+                    worlds.add(int(n))
             row = logs.metric_line(meta, line)
             if row and row.get("phase") in ("eval", "validation"):
-                continue
-            if row and "world_size" in row:
-                n = row["world_size"]
-                if not logs.finite(n) or n < 1 or int(n) != n:
-                    raise ValueError("日志中的 world size 需要正整数")
-                worlds.add(int(n))
+                row = None
             if row and any(k in row for k in ("loss", "grad_norm", "step_s", "tps")):
                 metrics += 1
                 key = (file, row["rank"], row["local_rank"], row["attempt"])
