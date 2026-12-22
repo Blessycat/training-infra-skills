@@ -73,6 +73,9 @@ class DistributedRun(unittest.TestCase):
             self.assertTrue(any(item["fsdp_markers"] > 0 for item in view["host_processes"].values()))
             markers = cli("fsdp2-profile-analysis", source, "--step", 2)["fsdp2"]["host_markers"]
             self.assertTrue(any(item["marker"] == "all_gather" for item in markers), markers)
+            fsdp = cli("fsdp2-profile-analysis", source, "--step-prefix", "update/", "--step", 2)
+            self.assertEqual(fsdp["fsdp2"]["evidence"]["level"], "host_only")
+            self.assertAlmostEqual(fsdp["window"]["duration_s"] * 1e6, local["window_us"], delta=0.01)
         self.assertGreaterEqual(len(list((root / "saved").glob("*.distcp"))), 2)
         state = cli("training-resume-check", "saved", "saved")["boundary"]
         self.assertEqual(state["a"]["step"], 3)

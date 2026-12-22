@@ -303,6 +303,19 @@ def order_calls(events, cycles):
     return repeated
 
 
+def evidence(host, candidates, named, scopes=0):
+    """Describe support for attribution, without inferring the project's actual backend."""
+    if named:
+        level = "module_links"
+    elif scopes:
+        level = "scope_only"
+    else:
+        level = "host_only" if host else "unconfirmed"
+    return dict(level=level, candidates=candidates, named=named, without_module=candidates - named,
+                scope_only=scopes, supported_host_calls=sum(m["count"] for m in host),
+                note="仅评估当前窗口的关联证据。实际并行后端、需求点和预取收益需独立核实")
+
+
 def analyze(
     markers,
     ops,
@@ -397,8 +410,10 @@ def analyze(
                 prefetch_count=sum(bool(r.get("prefetch")) for r in rows),
             )
         )
+    host = host_summary(markers, start, end)
     return dict(
-        host_markers=host_summary(markers, start, end),
+        host_markers=host,
+        evidence=evidence(host, len(events), len(named), len(links) - len(named)),
         events=events,
         layers=sorted(summaries, key=lambda r: -r["exclusive_ns"]),
         repeated_calls=order_calls(events, cycles),

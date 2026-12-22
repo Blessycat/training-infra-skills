@@ -18,20 +18,32 @@ def key_of(attrs):
     return pair
 
 
-def inventory(events):
-    processes = defaultdict(lambda: {"steps": [], "fsdp_markers": 0})
+def step_pattern(prefix):
+    if not prefix.strip() or prefix.startswith("FSDP::"):
+        raise ValueError("需要独立的非空训练步前缀")
+    return re.compile(re.escape(prefix) + r"(\d+)")
+
+
+def inventory(events, prefix="ProfilerStep#"):
+    pattern = step_pattern(prefix)
+    processes = defaultdict(lambda: {"steps": [], "fsdp_markers": 0, "unsupported_markers": 0})
     kernels = 0
     for event in events:
         name = event.get("name")
         if event.get("ph") != "X" or not isinstance(name, str):
             continue
-        if name.startswith("FSDP::"):
-            processes[str(event.get("pid"))]["fsdp_markers"] += 1
-        elif re.fullmatch(r"ProfilerStep#\d+", name):
-            processes[str(event.get("pid"))]["steps"].append(int(name.split("#")[1]))
-        elif event.get("cat") == "kernel":
+        if event.get("cat") == "kernel":
             kernels += 1
-    return dict(source_kind="chrome_trace", host_processes=processes, kernel_records=kernels)
+            continue
+        if name.startswith("FSDP::"):
+            supported = fsdp.marker(0, 1, None, name)
+            key = "fsdp_markers" if supported else "unsupported_markers"
+            processes[str(event.get("pid"))][key] += 1
+        elif (step := pattern.fullmatch(name)):
+            processes[str(event.get("pid"))]["steps"].append(int(step[1]))
+    return dict(source_kind="chrome_trace", host_processes=processes, kernel_records=kernels,
+                step_prefix=prefix, recognized_host_scopes=any(p["fsdp_markers"] for p in processes.values()),
+                note="标记名只用于筛选。设备通信和模块归属需要窗口内的发射关联")
 
 
 class LaunchLinks:
