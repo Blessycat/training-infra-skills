@@ -1,5 +1,6 @@
 """Find places worth reading in unfamiliar training code. Never import, execute or print source."""
 import ast
+from pathlib import Path
 import os
 import re
 
