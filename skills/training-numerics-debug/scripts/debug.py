@@ -14,7 +14,7 @@ METRICS = ("loss", "grad_norm", "lr", "loss_scale")
 
 def inspect(args):
     columns = (args.metric,) if args.metric else METRICS
-    streams = logs.streams(args.input, rank=args.rank, attempt=args.attempt, fields=columns)
+    streams = logs.streams(args.input, rank=args.rank, attempt=args.attempt, fields=columns, mapping=args.field)
     if not streams:
         raise ValueError("未读到带步号的指标，请指定单次训练日志或 Trainer 状态目录")
     if (args.absolute is not None or args.factor is not None) and not args.metric:
@@ -63,7 +63,8 @@ def inspect(args):
 def compare_logs(args):
     columns = [args.metric] if args.metric else ["loss", "grad_norm"]
     opts = dict(rank=args.rank, attempt=args.attempt, fields=columns)
-    a, b = (logs.one(path, **opts) for path in (args.input, args.compare))
+    a = logs.one(args.input, mapping=args.field, **opts)
+    b = logs.one(args.compare, mapping=args.field_b or args.field, **opts)
     if a[0]["rank"] != b[0]["rank"] or a[0]["local_rank"] != b[0]["local_rank"]:
         raise ValueError("两侧日志的进程标识不同")
     left, right = ({r["step"]: r for r in stream} for stream in (a, b))
@@ -97,6 +98,8 @@ def compare_logs(args):
 
 
 def analyze(args):
+    if args.field_b and not args.compare or args.tensors and (args.field or args.field_b):
+        raise ValueError("字段选项仅用于日志，--field-b 需要对比日志")
     if args.compare:
         if args.atol is None or args.rtol is None or not all(math.isfinite(x) and x >= 0 for x in (args.atol, args.rtol)):
             raise ValueError("对比时明确给出非负有限的 --atol 和 --rtol")
@@ -113,7 +116,7 @@ def analyze(args):
         return compare_logs(args)
     if args.tensors or args.atol is not None or args.rtol is not None:
         raise ValueError("--tensors 和容差需要 --compare")
-    if args.input.suffix.lower() == ".csv":
+    if args.input.suffix.lower() == ".csv" and not args.field:
         if not args.metric or args.rank is not None or args.attempt is not None:
             raise ValueError("CSV 需要 --metric，分组字段请用 spikes.py")
         args.side, args.group_by, args.step_field = None, [], None
@@ -137,6 +140,7 @@ def main():
     parser.add_argument("--atol", type=float)
     parser.add_argument("--rtol", type=float)
     parser.add_argument("--json", action="store_true")
+    logs.add_fields(parser, paired=True, targets={*METRICS, "clip", "skipped", "phase"})
     args = parser.parse_args()
     try:
         logs.report(analyze(args), args.json)

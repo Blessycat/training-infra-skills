@@ -95,7 +95,14 @@ def allowed(path, root, blob_dir):
     raise ValueError("文件指向目录外。可信 HF 缓存可明确指定 --blob-dir")
 
 
-def analyze_files(paths, root, blob_dir, directory):
+def collect(tensors, shard, manifest):
+    if manifest is None:
+        return
+    for name, meta in tensors.items():
+        manifest[name] = dict(shape=meta["shape"], dtype=meta["dtype"], shard=shard)
+
+
+def analyze_files(paths, root, blob_dir, directory, manifest=None):
     errors, unknown, total, keys = [], [], 0, {}
     sets = set()
     for path in paths:
@@ -110,6 +117,7 @@ def analyze_files(paths, root, blob_dir, directory):
             errors.append(f"{path.name}　{exc}")
             continue
         total += size
+        collect(parsed[0], path.name, manifest)
         for name in parsed[0]:
             if name in keys:
                 errors.append(f"{name} 同时出现在 {keys[name]} 和 {path.name}")
@@ -131,9 +139,7 @@ def analyze_files(paths, root, blob_dir, directory):
                 tensors=len(keys), shards=len(paths), tensor_bytes=total)
 
 
-def analyze(args):
-    entry = args.index
-    blobs = getattr(args, "blob_dir", None)
+def examine(entry, blobs, manifest=None):
     directory = entry.is_dir()
     root = entry.resolve() if directory else entry.absolute().parent.resolve()
     if directory:
@@ -146,10 +152,10 @@ def analyze(args):
                 raise ValueError("未找到 Safetensors 文件或索引")
             if len(paths) > 1 and not all(re.fullmatch(r".*-\d+-of-\d+\.safetensors", p.name) for p in paths):
                 raise ValueError("多个独立权重文件，请指定目标文件")
-            return analyze_files(paths, root, blobs, True)
+            return analyze_files(paths, root, blobs, True, manifest)
         entry = indices[0]
     if entry.suffix == ".safetensors":
-        return analyze_files([entry], root, blobs, False)
+        return analyze_files([entry], root, blobs, False, manifest)
     index = read_object(allowed(entry, root, blobs))
     mapping = index.get("weight_map")
     if not isinstance(mapping, dict) or not mapping:
@@ -167,8 +173,10 @@ def analyze(args):
             errors.append(f"缺少分片 {name}")
             continue
         try:
-            failures, skipped, size = inspect(path, names)
-        except ValueError as exc:
+            parsed = header(path)
+            failures, skipped, size = inspect(path, names, parsed)
+            collect(parsed[0], name, manifest)
+        except (OSError, ValueError) as exc:
             errors.append(f"{name}　{exc}")
             continue
         errors.extend(f"{name}　{e}" for e in failures)
@@ -185,12 +193,53 @@ def analyze(args):
                 tensors=len(mapping), shards=len(groups), tensor_bytes=total)
 
 
+def analyze(args):
+    reference = getattr(args, "reference", None)
+    current = {} if reference else None
+    result = examine(args.index, getattr(args, "blob_dir", None), current)
+    if not reference:
+        return result
+    expected = {}
+    baseline = examine(reference, args.reference_blob_dir, expected)
+    common = sorted(expected.keys() & current.keys())
+    comparison = result["comparison"] = dict(reference=str(reference), issues=baseline["issues"],
+                                             unverified=baseline["unverified"], status="unverified")
+    if result["issues"] or baseline["issues"]:
+        result["details"].extend("参考权重　" + issue for issue in baseline["issues"])
+        result["details"].append("存在结构异常，停止比较参数集合")
+        return result
+    missing = sorted(expected.keys() - current.keys())
+    extra = sorted(current.keys() - expected.keys())
+    changed = []
+    for key in common:
+        fields = [f for f in ("shape", "dtype") if expected[key][f] != current[key][f]]
+        if fields:
+            changed.append(dict(name=key, fields=fields, reference=expected[key], current=current[key]))
+    comparison.update(common=len(common), missing=missing, extra=extra, changed=changed,
+                      status="different" if (missing or extra or changed) else "observed_headers_match")
+    result["details"].append(f"参考文件中共有 {len(expected)} 项。可见同名 {len(common)}，缺少 {len(missing)}，"
+                             f"新增 {len(extra)}，形状或类型变化 {len(changed)}")
+    for note in baseline["unverified"][:8]:
+        result["details"].append(f"参考权重待核实　{note}")
+    for label, names in (("缺少", missing), ("新增", extra)):
+        if names:
+            result["details"].append(f"{label}　{names[:12]}")
+    for change in changed[:12]:
+        result["details"].append(f"{change['name']}　{change['reference']} → {change['current']}")
+    result["details"].append("逐键对照可见文件头，不推断权重改名、共享、切片或精度转换是否符合加载器约定")
+    return result
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument("index", type=Path, help="模型目录、*.safetensors 或 *.safetensors.index.json")
     parser.add_argument("--blob-dir", type=Path, help="允许可信缓存解析到这个 blobs 目录的直接子文件")
     parser.add_argument("--json", action="store_true", help="输出结构化结果")
+    parser.add_argument("--reference", type=Path, help="同一模型可比的参考文件、索引或目录，按实际键比较形状和类型")
+    parser.add_argument("--reference-blob-dir", type=Path, help="仅允许参考权重使用的可信缓存目录")
     args = parser.parse_args()
+    if args.reference_blob_dir and not args.reference:
+        parser.error("--reference-blob-dir 需要 --reference")
     try:
         result = analyze(args)
         result["schema"] = "safetensors-checkpoint-audit/v1"

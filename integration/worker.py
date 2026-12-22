@@ -39,10 +39,12 @@ def main():
                                                   batch_size=config["training"]["local_batch_size"]))
         with profile(activities=[ProfilerActivity.CPU]) as prof:
             for step in range(1, 4):
-                with record_function(f"ProfilerStep#{step}"):
+                with record_function(f"ProfilerStep#{step}"), record_function(f"update/{step}"):
                     start = time.perf_counter()
                     optimizer.zero_grad(set_to_none=True)
-                    value = model(next(loader)).square().mean()
+                    with record_function("fetch_from_queue"):
+                        batch = next(loader)
+                    value = model(batch).square().mean()
                     value.backward()
                     optimizer.step()
                     elapsed = (time.perf_counter()-start)*1000
@@ -50,6 +52,9 @@ def main():
                     print(f"[rank{rank}] {now} step: {step} loss: {value.item()} "
                           f"step_time: {elapsed:.5f}ms global_batch_size: {config['training']['global_batch_size']}",
                           flush=True)
+                    # Same measurements, a second project-specific spelling and time unit.
+                    print(f"node_slot={rank} update_id={step} objective={value.item()} "
+                          f"wall={elapsed*1000:.2f} us", flush=True)
         target = Path("traces") / f"rank{rank}.pt.trace.json"
         prof.export_chrome_trace(str(target))
         save({"model": model.state_dict(), "step": step, "world_size": world}, checkpoint_id="saved")

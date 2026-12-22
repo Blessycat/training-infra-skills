@@ -1,4 +1,4 @@
-"""Inspect PyTorch allocator snapshots and CUDA OOM messages without importing training code."""
+"""Inspect per-step device memory, allocation failures and supported allocator snapshots offline."""
 import argparse
 from collections import Counter
 from pathlib import Path
@@ -91,7 +91,7 @@ def summarize(data, device, limit):
 SIZE = r"(\d+(?:\.\d+)?)\s*([KMGT]?i?B)\b"
 REQUEST = re.compile(r"(?:tried|trying|failed) to allocate\s+" + SIZE, re.I)
 FREE = re.compile(SIZE + r"\s+(?:is\s+)?free\b", re.I)
-GPU = re.compile(r"(?:GPU|device)\s*[:#]?\s*(\d+)", re.I)
+GPU = re.compile(r"(?:GPU|NPU|device)\s*[:#]?\s*(\d+)", re.I)
 OOM = re.compile(r"\bout of memory\b|OutOfMemoryError|CUDNN_STATUS_ALLOC_FAILED|\bOOM\b", re.I)
 
 
@@ -103,20 +103,47 @@ def byte_count(found):
     return round(float(found[1]) * (1024 if "I" in unit else 1000)**power)
 
 
-def scan(path, device):
-    matches = []
+def scan(path, device, args):
+    matches, streams = [], {}
     for src in logs.log_files(path):
-        for meta, line in logs.lines(src):
-            if not OOM.search(line):
+        for meta, line in logs.lines(src, args.field):
+            if args.rank is not None and meta["rank"] != args.rank:
+                continue
+            if args.attempt is not None and meta["attempt"] != args.attempt:
                 continue
             gpu = GPU.search(line)
-            if device is not None and gpu and int(gpu[1]) != device:
+            dev = int(gpu[1]) if gpu else None
+            if device is not None and dev is not None and dev != device:
                 continue
+            # A log value may measure reserved, active or board memory. Do not mix it
+            # with the allocator snapshot or infer a device from a process number.
+            if (args.field or "gib" in line.lower()) and not OOM.search(line):
+                row = logs.metric_line(meta, line)
+                if not row or row.get("phase") in ("eval", "validation") or "memory_gib" not in row:
+                    continue
+                value = row["memory_gib"]
+                if not logs.finite(value) or value < 0:
+                    raise ValueError(f"{logs.where(row)} 显存读数需要非负有限数")
+                key = (str(src), row["rank"], row["local_rank"], row["attempt"], dev)
+                point = dict(step=row["step"], line=row["line"], gib=value)
+                stream = streams.setdefault(key, dict(file=str(src), rank=row["rank"], device=dev,
+                                            local_rank=row["local_rank"], attempt=row["attempt"], count=0,
+                                            first=point, highest=point))
+                if stream["count"] and row["step"] <= stream["last"]["step"]:
+                    raise ValueError("显存指标步号重复或回退，请区分进程、重试、阶段和记录频率")
+                if value > stream["highest"]["gib"]:
+                    stream["highest"] = point
+                stream["last"] = point
+                stream["count"] += 1
+                continue
+            if not OOM.search(line):
+                continue
+            meta.pop("projection", None)
             request = REQUEST.search(line)
             free = FREE.search(line)
             matches.append(dict(meta, device=int(gpu[1]) if gpu else None,
                                 requested_bytes=byte_count(request), free_bytes=byte_count(free)))
-    return matches
+    return matches, list(streams.values())
 
 
 def candidate(path):
@@ -128,7 +155,7 @@ def candidate(path):
 def resolve(path):
     if not path.is_dir():
         name = path.name.lower().removesuffix(".gz")
-        return None if name.endswith((".log", ".out", ".err", ".txt", ".jsonl")) else path
+        return None if name.endswith((".log", ".out", ".err", ".txt", ".jsonl", ".ndjson", ".csv", ".tsv", "stdout", "stderr")) else path
     choices = logs.files(path, candidate)
     if len(choices) > 1:
         raise ValueError(f"多个快照，请指定文件。{[str(p) for p in choices[:10]]}")
@@ -165,15 +192,23 @@ def analyze(args):
     before = snapshot(source, args.device, args) if source else None
     device = before["device"] if before else args.device
     after = snapshot(args.after, device, args) if args.after else None
-    reports = scan(log, device) if log else []
+    if not log and (args.field or args.attempt is not None or args.rank is not None):
+        raise ValueError("日志字段、Rank 或重试选项需要原始日志")
+    reports, series = scan(log, device, args) if log else ([], [])
     details, warnings, delta = [], [], None
     if reports:
         for item in reports[:args.top]:
             details.append(f"{logs.where(item)}　Rank {item['rank']}，设备 {item['device']}，"
                            f"请求 {item['requested_bytes']}，报告空闲 {item['free_bytes']} 字节")
         warnings.append("报错中的容量为日志显示值，未知设备与其他进程的记录不能直接归入当前快照")
-    if not before and not reports:
-        raise ValueError("未发现分配器快照或显存耗尽记录")
+    if series:
+        for series_item in series[:args.top]:
+            high = series_item["highest"]
+            details.append(f"{series_item['file']}:{high['line']}　Rank {series_item['rank']}，"
+                           f"记录 {series_item['count']} 次，最大观测值 {high['gib']:.4g} GiB 在 step {high['step']}")
+        warnings.append("日志最大值仅覆盖打印时刻。先从打印点确认统计对象、重置时机和进程范围，设备未知时单列")
+    if not before and not reports and not series:
+        raise ValueError("未发现分配器快照、显存耗尽记录或已标注单位的逐步显存读数")
     if before:
         if log and not reports:
             warnings.append("补充日志未匹配到对应的 OOM 报错")
@@ -202,7 +237,8 @@ def analyze(args):
             else:
                 warnings.append("缺少可逆的完整分配记录，保留当前快照数值，不估算历史峰值")
         warnings.append("分配器不覆盖进程外或绕过分配器的分配。空闲块和两次差值无法单独证明碎片或泄漏")
-    return dict(schema="training-memory-analysis/report/v1", summary=f"显存分析　日志命中 {len(reports)} 条，单位为字节",
+    return dict(schema="training-memory-analysis/report/v1", summary=f"显存分析　OOM 记录 {len(reports)} 条，逐步读数 {len(series)} 组，快照单位为字节",
+                observed_memory=series,
                 details=details, warnings=warnings, oom_logs=reports, before=before, after=after, delta=delta)
 
 
@@ -215,6 +251,9 @@ def main():
     parser.add_argument("--top", type=int, default=8)
     parser.add_argument("--max-mib", type=int, default=1024, help="解压后单个快照上限")
     parser.add_argument("--json", action="store_true")
+    logs.add_fields(parser, targets={"memory_gib", "memory_mib", "memory_bytes", "phase"})
+    parser.add_argument("--attempt", type=int)
+    parser.add_argument("--rank", type=int)
     args = parser.parse_args()
     try:
         logs.report(analyze(args), args.json)

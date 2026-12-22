@@ -35,6 +35,7 @@ def main():
     parser.add_argument("directory", type=Path, help="Ascend 采集目录或单个 Chrome Trace 文件")
     parser.add_argument("--json", action="store_true", help="默认输出 JSON")
     group = parser.add_argument_group("Chrome Trace")
+    group.add_argument("--step-prefix", help="训练步标记的字面前缀，后接十进制步号")
     group.add_argument("--pid", help="主机进程 ID")
     group.add_argument("--start-us", help="窗口起点，绝对微秒")
     group.add_argument("--end-us", help="窗口终点，绝对微秒")
@@ -78,6 +79,9 @@ def main():
                                                   args.group_map, args.layer_map, args.rank_timing))):
             args.inspect = True
         trace_options = any(x is not None for x in (args.pid, args.start_us, args.end_us, args.overlap_pid))
+        if args.step_prefix is not None and (not args.directory.is_file() or not args.step_prefix.strip()
+                                            or not args.inspect and args.step is None):
+            raise ValueError("--step-prefix 需要 Trace 文件及 --step 或 --inspect")
         if args.directory.is_file():
             import trace_markers
             from fsdp_profile.kineto import inventory as trace_inventory
@@ -88,10 +92,11 @@ def main():
             if args.inspect:
                 if trace_options or args.step is not None:
                     raise ValueError("--inspect 仅用于查看采集内容")
-                report = trace_inventory(source)
+                report = trace_inventory(source, args.step_prefix or "ProfilerStep#")
             else:
                 report = trace_markers.trace_report(source, pid=args.pid, step=args.step, overlap_pid=args.overlap_pid,
-                                                    start_us=args.start_us, end_us=args.end_us)
+                                                    start_us=args.start_us, end_us=args.end_us,
+                                                    step_prefix=args.step_prefix or "ProfilerStep#")
             print(json.dumps(report, ensure_ascii=False, indent=2, allow_nan=False))
             return 0
         if trace_options:

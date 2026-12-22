@@ -41,8 +41,8 @@ def normalize(row):
     return record
 
 
-def stream(path, rank, attempt, skip):
-    rows = logs.one(path, rank=rank, attempt=attempt, fields=COLUMNS)
+def stream(path, rank, attempt, skip, mapping=None):
+    rows = logs.one(path, rank=rank, attempt=attempt, fields=COLUMNS, mapping=mapping)
     first = rows[0]
     values = [normalize(row) for row in rows]
     for row in values[:skip]:
@@ -79,7 +79,7 @@ def paired(args):
             if run.setdefault("devices", devices) != devices:
                 raise ValueError("卡数与条件记录冲突")
         data, meta = stream(path, getattr(args, "rank_" + side), getattr(args, "attempt_" + side),
-                            args.skip_first)
+                            args.skip_first, args.field if side == "a" else (args.field_b or args.field))
         rows.append(data)
         streams[side] = meta
     observations = compare.compare(*rows, facts, args.steps, args.work_unit)
@@ -130,7 +130,7 @@ def scaling_report(args):
         if not sep or not count.isdecimal() or int(count) <= 0 or not value:
             raise ValueError("--run 使用 设备数=日志路径")
         n, path = int(count), Path(value)
-        rows = logs.one(path, rank=args.rank, attempt=args.attempt, fields=("tps", "step_s"))[args.skip_first:]
+        rows = logs.one(path, rank=args.rank, attempt=args.attempt, fields=("tps", "step_s"), mapping=args.field)[args.skip_first:]
         if args.steps:
             rows = [r for r in rows if args.steps[0] <= r["step"] <= args.steps[1]]
         rows = [r for r in rows if r.get("phase", "steady") == "steady"]
@@ -226,13 +226,15 @@ def main():
     out = parser.add_mutually_exclusive_group()
     out.add_argument("--html", action="store_true")
     out.add_argument("--json", action="store_true")
+    logs.add_fields(parser, paired=True, targets=COLUMNS | {"step_ms", "step_us", "memory_mib", "memory_bytes",
+                                                          "phase", "samples", "tokens", "lr", "skipped"})
     args = parser.parse_args()
     try:
         if args.skip_first < 0 or args.steps and not 0 <= args.steps[0] <= args.steps[1]:
             raise ValueError("跳过点数或步号窗口无效")
         if args.run:
             incompatible = ("a", "b", "facts", "rank_a", "rank_b", "attempt_a", "attempt_b",
-                            "devices_a", "devices_b", *compare.LIMITS)
+                            "devices_a", "devices_b", "field_b", *compare.LIMITS)
             if args.html or any(getattr(args, key) is not None for key in incompatible):
                 raise ValueError("扩展分析不能混用 A/B 选项或 HTML")
             logs.report(scaling_report(args), args.json)

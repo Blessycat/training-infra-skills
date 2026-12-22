@@ -1,9 +1,11 @@
 """Inspect a training project, sbatch file or recipe in place. Never import or run the target."""
 import argparse
 import csv
+import json
 from datetime import datetime
 from pathlib import Path
 import re
+import shlex
 import sys
 
 import launch
@@ -11,6 +13,7 @@ import native_logs as logs
 import preflight
 import project_config
 import startup
+import source_review
 
 
 def choose(paths, option):
@@ -20,11 +23,18 @@ def choose(paths, option):
 
 
 def script_candidate(path):
-    if path.suffix not in {".sh", ".sbatch", ".slurm", ".bash"}:
+    """Apply the same entry rules to all candidates, independent of the framework."""
+    if path.suffix not in {".sh", ".sbatch", ".slurm", ".bash"} or path.stat().st_size > 2**20:
         return False
-    with path.open(encoding="utf-8", errors="replace") as source:
-        return any(re.search(r"(?:^|\s|/)(?:torchrun|torch\.distributed\.run)(?:\s|$)", line)
-                   for line in source if not line.lstrip().startswith("#"))
+    variables = {}
+    for raw in path.read_text(encoding="utf-8", errors="replace").replace("\\\n", " ").splitlines():
+        try:
+            parts = launch.command(shlex.split(raw, comments=True), variables, [])
+        except ValueError:
+            continue
+        if launch.python_entry(parts) or launch.torchrun_index(parts) is not None:
+            return True
+    return False
 
 
 def recipe_candidate(path):
@@ -88,7 +98,7 @@ def simple_batch(application, doc, world, dp, issues, warnings):
     return preflight.fixed_batch(world, dp, local, acc, total)
 
 
-def observe(path, attempt):
+def observe(path, attempt, mapping=None):
     ranks, worlds, streams = set(), set(), {}
     attempts, problems = set(), []
     metrics = 0
@@ -96,16 +106,34 @@ def observe(path, attempt):
         if file.name.removesuffix(".gz") == "trainer_state.json":
             # Trainer history is not process liveness.
             continue
-        for meta, line in logs.lines(file):
+        for meta, line in logs.lines(file, mapping):
             if attempt is not None and meta["attempt"] != attempt:
                 continue
             attempts.add(meta["attempt"])
             if meta["rank"] is not None:
                 ranks.add(meta["rank"])
-            found = re.search(r"\bworld[ _]size\s*[:=]\s*(\d+)\b", line, re.I)
-            if found:
-                worlds.add(int(found[1]))
+            # The process group often reports its size before the first update.
+            sizes = [meta.get("projection", {}).get("world_size")]
+            if line.startswith("{"):
+                try:
+                    event = json.loads(line)
+                except ValueError:
+                    event = None
+                if isinstance(event, dict):
+                    sizes.append(event.get("world_size"))
+            else:
+                found = re.search(r"\bworld[ _]size\s*[:=]\s*(\d+)(?![\w.])", line, re.I)
+                if found:
+                    sizes.append(found[1])
+            for size in sizes:
+                if size is not None:
+                    n = logs.scalar(size)
+                    if not logs.finite(n) or n < 1 or int(n) != n:
+                        raise ValueError("日志中的 world size 需要正整数")
+                    worlds.add(int(n))
             row = logs.metric_line(meta, line)
+            if row and row.get("phase") in ("eval", "validation"):
+                row = None
             if row and any(k in row for k in ("loss", "grad_norm", "step_s", "tps")):
                 metrics += 1
                 key = (file, row["rank"], row["local_rank"], row["attempt"])
@@ -129,28 +157,52 @@ def observe(path, attempt):
 def analyze(args):
     root = args.project.resolve()
     script, config = args.script, args.config
+    unresolved_scripts = []
+    inventory = source_review.review(root, args.entry)
+    if args.framework == "generic" and (args.recipe_module or args.recipe_name):
+        raise ValueError("generic 模式不能选择 TorchTitan 配方")
     if root.is_file():
         if root.suffix.lower() in {".toml", ".json", ".yaml", ".yml"}:
             config = root
-        else:
+        elif root.suffix != ".py":
             script = root
         root = root.parent
     elif not root.is_dir():
         raise ValueError("指定的工程路径不存在")
     elif not script:
-        script = choose(logs.files(root, script_candidate), "--script")
+        scripts = logs.files(root, script_candidate)
+        if len(scripts) > 1 and (args.entry or args.log or config or args.accounting):
+            unresolved_scripts = scripts
+        else:
+            script = choose(scripts, "--script")
     issues, warnings, details, application = [], [], [], []
     result = dict(schema="training-preflight/project/v1", details=details, blockers=issues, warnings=warnings)
+    if unresolved_scripts:
+        result["script_candidates"] = [str(p) for p in unresolved_scripts[:12]]
+        warnings.append("多个启动入口均可能适用，仅检查独立提供的材料。核实后通过 --script 选择")
+        details.extend(f"待确认启动入口　{p}" for p in unresolved_scripts[:4])
+    result["source_review"] = inventory
+    details.extend(source_review.describe(inventory))
+    if inventory["python_candidates"]:
+        warnings.append("源码位置仅供阅读，需沿真实调用链核实配置覆盖、设备、取数与更新")
+    if inventory["partial"]:
+        warnings.append("源码清单受扫描上限或解析失败影响。可用 --entry 缩小到已确认入口")
     worlds = {}
     if args.world_size is not None:
         worlds["--world-size"] = preflight.integer(args.world_size, "world_size")
+    if args.launcher_line is not None and not script:
+        raise ValueError("--launcher-line 需要明确的启动脚本，请同时指定 --script")
     if script:
         job = launch.analyze(argparse.Namespace(script=script, devices_per_node=args.devices_per_node,
-                                                application=application))
+                                                application=application, launcher_line=args.launcher_line))
         result.update(script=str(script), launch=job)
         issues.extend(job["issues"])
         warnings.extend(job["unverified"])
         details.append(f"{script}　{job['summary']}")
+        if job["entry"]:
+            details.append(f"启动入口　{script}:{job['selected_line']}　{job['entry']}")
+        elif len(job["candidates"]) > 1:
+            details.extend(f"启动候选　{script}:{c['line']}　{c['kind']}" for c in job["candidates"][:12])
         if job["estimated_workers"]:
             worlds["launcher"] = job["estimated_workers"]
         if application and not config:
@@ -158,13 +210,27 @@ def analyze(args):
         if application and application[0].endswith(".py") and "$" not in application[0]:
             if not any((base / application[0]).is_file() for base in (root, script.parent)):
                 warnings.append("未在工程根目录或脚本所在目录找到训练入口，请核对工作目录和容器挂载")
-    else:
+    elif not unresolved_scripts:
         warnings.append("缺少可识别的启动脚本，未核对实际启动器")
+    # A section named training or parallelism says nothing about the implementation.
+    titan_entry = bool(application and application[0] in {"torchtitan.train", "torchtitan/train.py"})
+    explicit_recipe = bool(args.recipe_module or args.recipe_name)
+    titan = args.framework == "torchtitan" or (args.framework == "auto" and (titan_entry or explicit_recipe))
+    result["adapter"] = "torchtitan" if titan else "generic"
+    result["adapter_source"] = ("explicit" if args.framework != "auto" or explicit_recipe else
+                                "entrypoint" if titan else "no_framework_assumed")
+    details.append("配置检查　" + ("TorchTitan" if titan else "通用字段"))
     doc = {}
-    if not config:
+    if not config and titan:
         doc, config = project_config.resolve_titan(root, application, args, warnings)
     if not config and args.project.is_dir() and not (args.recipe_module or args.recipe_name):
-        config = choose(logs.files(root, recipe_candidate), "--config")
+        candidates = logs.files(root, recipe_candidate)
+        if candidates:
+            result["config_candidates"] = [str(p) for p in candidates[:12]]
+            warnings.append("存在未证实被启动命令引用的配置文件，未将其作为生效值。核实后可选 --config")
+            details.extend(f"候选配置　{p}" for p in candidates[:4])
+    if config and config.suffix.lower() == ".py" and not doc and not titan:
+        warnings.append("Python 配置需沿调用链读取，未执行配置。可用 --entry 定位代码")
     if config:
         result["config"] = str(config)
         if config.stat().st_size > 8 * 2**20:
@@ -177,7 +243,7 @@ def analyze(args):
         if "world_size" in doc:
             worlds["config"] = preflight.integer(doc["world_size"], "world_size")
     if args.log:
-        seen = result["observed"] = observe(args.log, args.attempt)
+        seen = result["observed"] = observe(args.log, args.attempt, args.field)
         details.append(f"日志可见全局 Rank {len(seen['ranks'])} 个，训练指标 {seen['metrics']} 行")
         if len(seen["world_sizes"]) > 1:
             issues.append("日志记录了多个 world size，请核对弹性重启")
@@ -192,7 +258,8 @@ def analyze(args):
         warnings.append("日志步号不能证明参数已更新，采样间隔内的首次更新时刻未知")
     else:
         warnings.append("尚未核对运行日志")
-    if not (config or script or args.log or args.accounting):
+    if not (config or script or args.log or args.accounting or inventory["python_candidates"]
+            or inventory["launchers"] or inventory["manifests"] or result.get("config_candidates")):
         raise ValueError("未发现启动脚本或支持的配方，请明确给出 --script、--config 或 --log")
     result["world_sources"] = worlds
     if len(set(worlds.values())) > 1:
@@ -207,7 +274,7 @@ def analyze(args):
     if not world:
         warnings.append("world size 未知，用 --world-size 提供生效的全局进程数")
     elif len(set(worlds.values())) == 1:
-        if config and ("parallelism" in doc or "training" in doc):
+        if config and titan and ("parallelism" in doc or "training" in doc):
             recipe = preflight.inspect(raw, world, document=doc)
             if config.suffix == ".py":
                 recipe["file_only"] = True
@@ -215,6 +282,8 @@ def analyze(args):
                 warnings.append("启动命令含配方覆盖参数，文件值不能代表最终配置")
                 recipe["file_only"] = True
         else:
+            if not titan and ("training" in doc or "parallelism" in doc):
+                warnings.append("自定义嵌套配置未套用框架约束。沿源码核对并行组和批量，确认使用 TorchTitan 后可指定 --framework torchtitan")
             recipe = simple_batch(application, doc, world, args.data_replicas, issues, warnings)
         if recipe:
             result["recipe"] = recipe
@@ -271,12 +340,19 @@ def main():
         parser.add_argument("--" + name, type=Path)
     for name in ("devices-per-node", "world-size", "devices", "data-replicas", "attempt"):
         parser.add_argument("--" + name, type=int)
+    parser.add_argument("--launcher-line", type=int, help="选择启动命令在原脚本中的首行，行号从 1 开始")
+    parser.add_argument("--entry", type=Path, help="限定源码导航范围，不执行文件")
+    parser.add_argument("--framework", choices=("auto", "generic", "torchtitan"), default="auto",
+                        help="默认根据启动入口启用专项检查，无法判断时保留通用检查")
     parser.add_argument("--recipe-module", help="TorchTitan 配方模块名")
     parser.add_argument("--recipe-name", help="TorchTitan 配置函数名")
     parser.add_argument("--job", help="sacct JobIDRaw")
     parser.add_argument("--clocks-aligned", action="store_true")
     parser.add_argument("--json", action="store_true")
+    logs.add_fields(parser, targets={"phase", "loss", "grad_norm", "step_s", "step_ms", "step_us", "tps", "world_size"})
     args = parser.parse_args()
+    if args.field and not args.log:
+        parser.error("--field 仅用于 --log 指定的原始日志")
     try:
         result = analyze(args)
         logs.report(result, args.json)

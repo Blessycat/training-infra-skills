@@ -36,14 +36,17 @@ def csv_rank(path):
     return unique_rank(path, guesses)
 
 
-def duration_trace(path):
+def duration_trace(path, prefix=None):
+    pattern = re.compile(re.escape(prefix or "ProfilerStep#") + r"(\d+)")
     steps, seen = {}, set()
     with (gzip.open if path.suffix == ".gz" else open)(path, "rt", encoding="utf-8-sig") as stream:
         reader = Reader(stream)
         for i, item in enumerate(reader.events()):
             if item.get("ph") != "X":
                 continue
-            marker = re.fullmatch(r"ProfilerStep#(\d+)", str(item.get("name", "")))
+            if item.get("cat") in {"kernel", "gpu_memcpy", "gpu_memset", "memset", "memcpy"}:
+                continue
+            marker = pattern.fullmatch(str(item.get("name", "")))
             if not marker:
                 continue
             seen.add((item.get("pid"), item.get("tid")))
@@ -54,7 +57,7 @@ def duration_trace(path):
         info = reader.distributed_info
     rank = unique_rank(path, [logs.origin(path)[2], info.get("rank") if isinstance(info, dict) else None])
     if not steps:
-        raise ValueError(f"{path} 没有 ProfilerStep 标记")
+        raise ValueError(f"{path} 没有对应的训练步标记，核对 --step-prefix")
     return rank, steps
 
 
@@ -113,8 +116,16 @@ def load_steps(args):
     else:
         tables, traces = [], []
     mode = args.kind
+    if mode == "auto" and args.step_prefix:
+        mode = "trace"
+    if mode == "auto" and args.field:
+        mode = "logs"
     if mode == "auto":
         mode = "ascend" if tables else "trace" if traces else "logs"
+    if args.step_prefix and mode != "trace":
+        raise ValueError("--step-prefix 仅适用于 Trace")
+    if args.field and mode != "logs":
+        raise ValueError("--field 仅适用于日志")
     data, files = {}, {}
 
     def accept(rank, file):
@@ -130,12 +141,12 @@ def load_steps(args):
             accept(csv_rank(path), path)
     elif mode == "trace":
         for path in traces:
-            rank, series = duration_trace(path)
+            rank, series = duration_trace(path, args.step_prefix)
             if accept(rank, path):
                 data[rank] = series
     else:
         attempts = set()
-        for stream in logs.streams(root, attempt=args.attempt, fields=("step_s",)):
+        for stream in logs.streams(root, attempt=args.attempt, fields=("step_s",), mapping=args.field):
             head = stream[0]
             rank = head["rank"]
             if rank is None:
@@ -222,6 +233,7 @@ def main():
     parser.add_argument("--kind", choices=("auto", "logs", "ascend", "trace"), default="auto")
     parser.add_argument("--ranks", help="同角色全局 Rank，逗号分隔")
     parser.add_argument("--attempt", type=int)
+    parser.add_argument("--step-prefix", help="Trace 步标记的固定前缀，后接十进制步号")
     parser.add_argument("--min-extra-us", type=float, default=1000, help="筛选阈值，默认 1000 µs")
     parser.add_argument("--min-steps", type=int, default=2)
     parser.add_argument("--expert-log", type=Path)
@@ -230,7 +242,12 @@ def main():
     parser.add_argument("--aligned-steps", action="store_true")
     parser.add_argument("--ep-ranks", help="EP 局部序号对应的全局 Rank 列表")
     parser.add_argument("--json", action="store_true")
+    logs.add_fields(parser, targets={"step_s", "step_ms", "step_us", "phase"})
     args = parser.parse_args()
+    if args.step_prefix is not None and (not args.step_prefix.strip() or not args.source):
+        parser.error("需要采集目录和非空的步标记前缀")
+    if args.field and not args.source:
+        parser.error("--field 需要提供日志路径")
     try:
         logs.report(analyze(args), args.json)
     except (ValueError, OSError, KeyError, TypeError, OverflowError, RecursionError,

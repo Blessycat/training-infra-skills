@@ -1,4 +1,4 @@
 interface:
   display_name: "训练启动检查"
-  short_description: "关联脚本、配方与首批训练日志，核对资源和并行配置"
-  default_prompt: "用 $training-preflight 关联脚本、配方与首批训练日志，核对资源和并行配置。"
+  short_description: "沿训练入口核对资源、配置覆盖、数据依赖与首次更新"
+  default_prompt: "用 $training-preflight 从训练入口跟到第一次更新，列出已有证据、会阻塞本次启动的冲突及需要短训验证的条件。"

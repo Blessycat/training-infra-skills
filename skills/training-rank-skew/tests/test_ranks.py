@@ -64,3 +64,15 @@ class AllRanks(unittest.TestCase):
             folder.mkdir(parents=True)
             (folder / "stdout.log").write_text("step=1 step_time=22ms\n")
         self.cli(self.root, code=2)
+
+    def test_custom_windows(self):
+        for rank in (1, 2):
+            raw = dict(distributedInfo=dict(rank=rank), traceEvents=[
+                dict(ph="X", name=f"update.{i}", ts=i*20000, dur=1000*rank, pid=123, tid=4)
+                for i in (10, 11)])
+            (self.root / f"node-{rank}.trace.json").write_text(json.dumps(raw))
+        table = self.cli(self.root, "--step-prefix", "update.")["timing"]
+        self.assertEqual(table["complete"], [10, 11])
+        self.assertEqual(table["repeated"][0]["signal"], "pair_delta")
+        self.cli(self.root, "--step-prefix", "update.*", code=2)
+        self.cli(self.root, "--step-prefix", "update.", "--field", "step_s=duration", code=2)

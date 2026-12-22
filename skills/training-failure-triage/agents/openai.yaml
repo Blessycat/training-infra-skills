@@ -1,4 +1,4 @@
 interface:
   display_name: "训练故障排查"
-  short_description: "按进程还原异常传播，核实集合通信序列分歧"
-  default_prompt: "用 $training-failure-triage 按进程还原异常传播，核实集合通信序列分歧。"
+  short_description: "结合调用栈、退出记录和各进程进度还原训练中断"
+  default_prompt: "用 $training-failure-triage 按同一作业尝试还原最后成功阶段、首条具体异常和其他进程的后续反应。"

@@ -70,6 +70,8 @@ def command(parts, variables, notes):
         if token.startswith("$"):
             token = variables.get(token[1:].strip("{}"), token)
         clean.append(prefix + sep + token)
+    if clean and Path(clean[0]).name == "exec":
+        clean = clean[1:]
     for i, token in enumerate(clean):
         if (re.fullmatch(r"python(?:\d+(?:\.\d+)?)?", Path(token).name)
                 and clean[i+1:i+3] == ["-m", "torch.distributed.run"]):
@@ -77,11 +79,46 @@ def command(parts, variables, notes):
     return clean
 
 
+def torchrun_index(parts):
+    if not parts:
+        return None
+    if Path(parts[0]).name == "torchrun":
+        return 0
+    if Path(parts[0]).name == "srun":
+        return next((i for i, t in enumerate(parts) if Path(t).name == "torchrun"), None)
+    return None
+
+
+def python_entry(parts):
+    """Recognize a literal Python entry, not its worker count or dynamic command substitutions."""
+    if not parts:
+        return None
+    offset = 1 if Path(parts[0]).name in ("exec", "srun") else 0
+    if offset == len(parts) or not re.fullmatch(r"python(?:\d+(?:\.\d+)?)?", Path(parts[offset]).name):
+        return None
+    rest = parts[offset+1:]
+    while rest and rest[0] in ("-B", "-u", "-O", "-OO", "-I", "-E", "-s"):
+        rest = rest[1:]
+    if not rest or any(t in ("&&", "||", "|", ";") or t.endswith((";", "&&", "||")) for t in rest):
+        return None
+    if rest[0] == "-m" and len(rest) > 1 and re.fullmatch(r"[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*", rest[1]):
+        return rest[1:]
+    if not rest[0].startswith("-") and rest[0].endswith(".py") and "$" not in rest[0]:
+        return rest
+    return None
+
+
 def analyze(args):
     directives, commands, issues, notes = [], [], [], []
     variables = {}
+    python_calls = []
     seen = False
-    script = args.script.read_text(encoding="utf-8").replace("\\\n", " ")
+    raw = args.script.read_text(encoding="utf-8")
+    # A continued shell command is selected at its first physical line.
+    starts = [1] + [n + 1 for n, text in enumerate(raw.splitlines(), 1) if not text.endswith("\\")]
+    script = raw.replace("\\\n", " ")
+    selected = getattr(args, "launcher_line", None)
+    candidates = []
     for i, line in enumerate(script.splitlines(), 1):
         line = line.strip()
         if line == "#SBATCH" or line.startswith(("#SBATCH ", "#SBATCH\t")):
@@ -98,10 +135,26 @@ def analyze(args):
                 continue
             if not parts:
                 continue
-            if Path(parts[0]).name in ("srun", "torchrun"):
+            candidate = python_entry(parts)
+            if not candidate and torchrun_index(parts) is None:
+                continue
+            number_in_file = starts[i - 1]
+            candidates.append(dict(line=number_in_file, kind="python" if candidate else "torchrun"))
+            if selected is not None and number_in_file != selected:
+                continue
+            if candidate:
+                python_calls.append(candidate)
+            else:
                 commands.append(parts)
-    if any(t in script for t in ("if [", "if test ", "case ")) and commands:
-        notes.append("启动命令有条件分支，以下值只描述可识别的 torchrun 分支")
+    if selected is not None and not (commands or python_calls):
+        raise ValueError("--launcher-line 需要指向可识别启动命令的首个物理行")
+    if selected is not None:
+        notes.append(f"仅核对第 {selected} 行开始的命令，实际分支、环境覆盖和前置步骤需结合运行记录确认")
+    elif len(candidates) > 1:
+        locations = ", ".join(f"{c['line']} ({c['kind']})" for c in candidates[:12])
+        notes.append(f"多个启动命令，需用 --launcher-line 选择首行。候选 {locations}")
+    if any(t in script for t in ("if [", "if test ", "case ")) and candidates:
+        notes.append("启动脚本含条件分支，静态分析不能确定实际执行路径")
     nodes = number(value(directives, "--nodes", "-N"), "nodes", notes)
     per_node = number(value(directives, "--ntasks-per-node"), "ntasks-per-node", notes)
     total = number(value(directives, "--ntasks", "-n"), "ntasks", notes)
@@ -118,15 +171,19 @@ def analyze(args):
             issues.append("脚本请求的设备数与提供的每节点设备数不同")
         devices = args.devices_per_node
     workers, launchers, requested, application = None, None, None, []
-    if len(commands) != 1 or not any(Path(t).name == "torchrun" for t in commands[0]):
-        notes.append("需要唯一一条直接启动的 torchrun 命令，手工核实包装器、分支或多个作业步")
+    if not commands and len(python_calls) == 1:
+        application = python_calls[0]
+        notes.append("只确认 Python 入口，进程数需从实际调度、进程创建逻辑或日志核实")
+    elif len(commands) != 1 or python_calls:
+        notes.append("没有唯一可确认的训练启动命令，需核实包装器、条件分支及多个作业步")
     else:
         cmd = commands[0]
-        idx = next(i for i, t in enumerate(cmd) if Path(t).name == "torchrun")
+        idx = torchrun_index(cmd)
         run = launcher_options(cmd[idx + 1:])
         application = cmd[idx + 1 + len(run):]
         if any(t in ("&&", "||", "|", ";") or t.endswith((";", "&&", "||")) for t in cmd):
             notes.append("复合命令请手工核实")
+            application = []
         elif idx > 1:
             notes.append("srun 存在额外参数，需要核实调度器实际任务数")
         elif idx == 1:
@@ -163,7 +220,10 @@ def analyze(args):
         notes.append("无法从字面量确认进程数和设备容量")
     if hasattr(args, "application"):
         args.application[:] = application
-    return dict(nodes=nodes, nnodes=requested, nproc_per_node=workers, summary=f"静态估计进程数 {world or '未知'}，设备数 {capacity or '未知'}，发现 {len(issues)} 处冲突。",
+    entry = application[0] if application and re.fullmatch(r"[\w./-]+", application[0]) else None
+    return dict(nodes=nodes, nnodes=requested, nproc_per_node=workers, entry=entry,
+                candidates=candidates, selected_line=selected or (candidates[0]["line"] if len(candidates) == 1 else None),
+                summary=f"静态估计进程数 {world or '未知'}，设备数 {capacity or '未知'}，发现 {len(issues)} 处冲突。",
                 details=issues + notes, issues=issues, unverified=notes, estimated_workers=world, devices=capacity)
 
 
@@ -171,6 +231,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument("script", type=Path)
     parser.add_argument("--devices-per-node", type=int)
+    parser.add_argument("--launcher-line", type=int, help="选择启动命令在原脚本中的首行，行号从 1 开始")
     parser.add_argument("--json", action="store_true", help="输出结构化结果")
     args = parser.parse_args()
     try:

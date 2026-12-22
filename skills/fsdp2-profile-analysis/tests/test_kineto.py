@@ -51,3 +51,18 @@ class NativeTrace(unittest.TestCase):
         self.events.append(self.events[2])
         self.assertFalse(self.cli()["fsdp2"]["kineto_links"]["linked"])
         self.cli("--rank", "0", code=2)
+
+    def test_custom_step_does_not_imply_backend_or_module(self):
+        self.events[0]["name"] = "work[3"
+        self.assertEqual(self.cli("--inspect", "--step-prefix", "work[")["host_processes"]["301"]["steps"], [3])
+        report = self.cli("--step-prefix", "work[", "--step", "3")
+        self.assertEqual(report["fsdp2"]["evidence"]["level"], "module_links")
+        self.assertEqual(report["fsdp2"]["evidence"]["named"], 1)
+        self.events = [self.events[0], self.events[-1], event("FSDP::custom", 10, 20)]
+        inv = self.cli("--inspect", "--step-prefix", "work[")
+        self.assertFalse(inv["recognized_host_scopes"])
+        self.assertEqual(inv["host_processes"]["301"]["unsupported_markers"], 1)
+        self.cli("--step-prefix", "work[", "--step", "3", code=2)
+        self.events.append(event("FSDP::all_gather (block)", 12, 30))
+        ev = self.cli("--step-prefix", "work[", "--step", "3")["fsdp2"]["evidence"]
+        self.assertEqual((ev["level"], ev["named"], ev["without_module"]), ("host_only", 0, 1))

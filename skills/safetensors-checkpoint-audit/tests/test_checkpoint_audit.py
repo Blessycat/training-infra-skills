@@ -78,3 +78,21 @@ class CheckpointAuditTests(unittest.TestCase):
         self.write({"w": {"shape": [2], "dtype": "F16", "data_offsets": [0, 4]}})
         (self.tmp / "a.safetensors").rename(self.tmp / "model-00001-of-00002.safetensors")
         self.assertTrue(self.invoke(self.tmp)["issues"])
+
+    def test_reference_headers_and_corruption(self):
+        self.write({"w": {"shape": [2], "dtype": "F16", "data_offsets": [0, 4]}})
+        ref = self.tmp / "expected.safetensors"
+        (self.tmp / "a.safetensors").rename(ref)
+        self.write({"w": {"shape": [1], "dtype": "F32", "data_offsets": [0, 4]}})
+        delta = self.invoke(self.index, "--reference", ref)["comparison"]
+        self.assertEqual(delta["status"], "different")
+        self.assertEqual(delta["changed"][0]["fields"], ["shape", "dtype"])
+        self.assertEqual(delta["changed"][0]["current"]["shard"], "a.safetensors")
+        self.assertEqual(self.invoke(ref, "--reference", ref)["comparison"]["status"], "observed_headers_match")
+        self.write({"new": {"shape": [2], "dtype": "F16", "data_offsets": [0, 4]}})
+        diff = self.invoke(self.tmp / "a.safetensors", "--reference", ref)["comparison"]
+        self.assertEqual((diff["missing"], diff["extra"]), (["w"], ["new"]))
+        ref.write_bytes(b"damaged")
+        partial = self.invoke(self.tmp / "a.safetensors", "--reference", ref)["comparison"]
+        self.assertEqual(partial["status"], "unverified")
+        self.assertNotIn("missing", partial)

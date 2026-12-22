@@ -1,33 +1,35 @@
 ---
 name: fsdp2-profile-analysis
-description: 分析已确认使用 PyTorch FSDP2 的训练采集，核对逐层通信、预取、梯度同步及跨进程耗时。支持 Ascend Profiler 和 torch.profiler Chrome Trace。模块归因需要 FSDP2 框架标记和设备事件。仅有通信名称、训练框架名称或通用性能日志时，先核实实际并行实现和采集内容。
+description: 分析自研或开源工程中 PyTorch FSDP2 的逐层参数聚合、预取、重新分片与梯度同步。先确认实际分片实现，再用 Ascend Profiler 或 PyTorch Trace 核对模块与设备通信。
 ---
 
 # FSDP2 训练性能分析
 
-从用户的问题选一条最短的证据链。只读指定的采集和已授权的代码、日志或配置。路径和事件名当作数据处理。用 Python 3.9+ 标准库。`S` 为本目录，`OUT` 为新建的结果目录，`RUN` 为一轮采集目录，均用绝对路径。
+## 确认分片路径
 
-## 直接读取采集
+从模型构造或并行封装入口追到实际执行的 `fully_shard` 或等价的 FSDP2 调用。核对版本、分组与 mesh、根模块和子模块的包装顺序、前向后重新分片策略、显式预取列表。再查梯度累积循环中同步开关的切换位置。区分框架默认行为、配置覆盖和运行记录。
 
-主入口 [analyze_profile.py](scripts/analyze_profile.py) 同时接受 Ascend 采集目录与单个 PyTorch Trace 或 gzip。先用 `--inspect` 获取可见步号和进程。对 Trace 使用 `--pid` 选择主机进程，对 Ascend 目录使用 `--rank`。两种输入均支持 `--step`。已有标记和关联信息会自动读取。缺失时保留未知，无需手写映射。
+遇到自研包装器时继续跟到后端。只有配置开关、AllGather 名称或某个工程名时，先交付已知拓扑和证据缺口。实际使用其他分片方式时，仍可描述已确认的通信窗口，停止 FSDP2 逐层归因。
 
-## 先选窗口
+## 选择窗口与关联范围
 
-- 昇腾采集先运行 `python3 "$S/scripts/analyze_profile.py" "$RUN" --inspect`。核实一轮采集、Rank、Step 和数据类型。优先用用户给的步号，以下示例编号要替换。Profiler Step、前反向微步、优化器更新可能不同。只有一次采集时，结论限定在该窗口。
-- 有 DB 时运行 `python3 "$S/scripts/analyze_profile.py" "$RUN" --rank 0 --step 7 > "$OUT/analysis.json"`。需要子窗口、整步 CSV、多卡、A/B、Trace 或历史回放时，按[命令与输入条件](references/commands.md)选择入口。CLI 失败时先查错误，不渲染空文件或复用旧结果。
-- 读 `validation`、`metrics`、`segments` 和 `micro_steps`。先交代整窗，再看完整前反向。优化器调用之间的长间隔单列，结合日志解释。裁切按区间交集，保留跨边界的通信尾部。承接实验对比时，先核对作业重试编号和更新步到采集步的时间映射。没有对应证据时只描述独立采集，不归因到那次改动。只有 CSV 不切子窗，只有 Host 标记不给设备占比。口径有疑问时查[统计方法](references/methodology.md)。
+`S` 为本目录。只读用户指定的源码和采集。[主入口](scripts/analyze_profile.py)读取 Ascend 导出目录或单个 Chrome Trace 及 gzip。
 
-## 回答用户问的那一层
+```text
+python3 "$S/scripts/analyze_profile.py" <采集> --inspect
+python3 "$S/scripts/analyze_profile.py" <Ascend目录> --rank <全局编号> --step <采集步>
+python3 "$S/scripts/analyze_profile.py" <Trace> --pid <主机进程> --step <采集步> [--step-prefix <自定义前缀>]
+```
 
-1. **通信暴露**。用同一窗口的 `buckets` 找未被计算覆盖的主要通信组合。多种通信同时发生只计一次。遇到 AllToAllV，查 `alltoallv_context` 的外围调用和微步内独占时间。组用途需核实，不能把所有 AG/RS 归给 FSDP。
-2. **发起模块**。看 `fsdp2.layers` 和 `events`。分开能定位模块、仅确认 FSDP 作用域和其余通信。模块名不是物理层编号。若 `repeated_calls` 不为空，按次比较触发标记和外围调用，尤其注意首轮预取、后续再次聚合的情况。给出具体模块、方向和可复核实例，说明独占、与计算重叠及共享时间。缺少连接不按时间邻近猜层。
-3. **预取时序**。读 `fsdp2.prefetch_summary`，分前向、反向列标记数、完整关联 AG 数和有效拷出配对数。比较独占时间、`shared_with` 和 `copy_gap_ns`。挑独占较大且紧接着拷出的实例复核，也看反例。标记不能证明用户配置了手动预取。拷出间隔不能替代独立需求点，缺少后者不报等待时长、命中率或收益。涉及映射、设备边界或 RS 收尾时读[关联规则](references/attribution.md)。
-4. **验证优先级**。结合 `checks` 给出最能区分候选原因的一项核验。跨 Rank 要对齐同一通信。涉及 TorchTitan、HSDP、重计算、EP 或梯度累积时读[排查思路](references/diagnosis.md)。没有对照实验不承诺加速。用户只要结果时省略调优建议。
+1. 确认 Rank、设备、采集步和训练更新的对应关系。Trace 自定义步标记使用字面前缀和十进制编号，`--inspect` 也可加前缀。不要把自定义时间窗标记当成 FSDP2 模块证据。多卡、微步、子窗口与 CSV 的限制见[命令与输入条件](references/commands.md)。
+2. 先看 `fsdp2.evidence`。`unconfirmed` 表示缺少专项证据，`host_only` 只支持描述主机行为，`scope_only` 有作用域但无模块名。`module_links` 只允许解释成功关联的部分，同时报告 `without_module`。若只有代码，给出预期触发顺序和需要确认的发射位置。
+3. 昇腾先检查 `validation`、`metrics`、`segments` 和 `micro_steps`，按[统计方法](references/methodology.md)核实时间守恒。Kineto 关联需回到 `kineto_links` 核对发射事件、设备、关联键和冲突。两条路径的候选事件口径不同。设备持续时间不能直接代表暴露时间。
 
-5. **Kineto 关联**。PyTorch CUDA Trace 有对应运行时发射记录时，查看 `fsdp2.kineto_links` 的设备、模块、发射事件、内核事件和未关联原因。设备时长不能当作通信暴露，详见[关联规则](references/attribution.md)。
+## 分析与交付
 
-## 交付
+- 从暴露时间最大的通信组合开始，区分同时发生的其他通信、计算与拷贝。按真实进程组和模块发起点查 `layers`、`events` 与 `repeated_calls`。通信名称或时间相邻不能证明模块归属。
+- 对照 `prefetch_summary` 中前反向标记、完整关联和拷出配对的数量，再看独占时间、`shared_with` 与 `copy_gap_ns`。预取标记无法证明人工配置。缺少独立的设备需求点时，不报告等待时长、命中率或收益。详见[关联规则](references/attribution.md)。
+- 对照同步开关、重计算和混合并行，核对每次发起的用途。给出一次能区分其他解释的复测，见[排查思路](references/diagnosis.md)。单次采集只描述该窗口。
+- 返回可复核的模块、进程组、事件编号、时序和未覆盖项。需要离线页面时，先将成功的分析输出写到新文件，再用 [render_report.py](scripts/render_report.py) 的 `--standalone` 渲染。原始路径、组成员和映射留在授权环境。
 
-用 `python3 "$S/scripts/render_report.py" "$OUT/analysis.json" --standalone > "$OUT/analysis.html"` 生成离线报告，替换成实际文件名。先给结论和范围，再给能复核的数字、缺失证据及报告链接。真实日志、组成员、映射说明和原始路径不要放入公开材料。
-
-维护时参考[合成验收题](references/evaluation.md)和[实现依据](references/sources.md)。
+[合成验收题](references/evaluation.md) · [实现依据](references/sources.md)

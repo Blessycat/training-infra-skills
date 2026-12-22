@@ -101,7 +101,7 @@ def text_sweep(body, program_hint):
             us, bw, wrong = (None if x.upper() in ("N/A", "-") else float(x) for x in (us, bw, wrong))
             if numeric(wrong) and wrong > 0:
                 status = "incorrect"
-            elif check == 0 or not numeric(wrong):
+            elif not check or not numeric(wrong):
                 status = "unchecked"
             elif not numeric(us) or us <= 0 or not numeric(bw):
                 status = "no_device_measurement"
@@ -182,38 +182,80 @@ def read_sweep(path, program_hint=None):
     return program, conditions, rows
 
 
+def selection(rows, bounds):
+    if bounds is None:
+        return rows
+    if not 0 <= bounds[0] <= bounds[1]:
+        raise ValueError("消息字节范围需要 0 ≤ 下限 ≤ 上限")
+    return {k: v for k, v in rows.items() if bounds[0] <= k[0] <= bounds[1]}
+
+
+def group_sizes(config):
+    members = {}
+    for group, rank in config.get("rank_groups") or []:
+        members.setdefault(group, set()).add(rank)
+    return sorted(len(ranks) for ranks in members.values())
+
+
 def analyze(args):
     a, ca, before = read_sweep(args.before, args.program)
+    before = selection(before, args.size_range)
+    if args.group_size is not None and args.group_size < 1:
+        raise ValueError("--group-size 应为实际参与通信的正整数进程数")
     if not args.after:
+        if not before:
+            raise ValueError("所选消息范围内没有实测档位")
         results = [dict(zip(IDENTITY, k), **v) for k, v in sorted(before.items())]
         details = [f"{r['size']} B {r['type']} {r['placement']}　{r['us']} us，{r['bus_gbps']} GB/s，"
                    f"{r['status']}" for r in results]
+        sizes = group_sizes(ca)
+        matched = all(n == args.group_size for n in sizes) if sizes and args.group_size else None
+        if args.group_size and matched is not True:
+            details.append("测试的 Rank 分组缺失或与目标规模不同，不能直接用作训练通信基线")
         return dict(summary=f"{a or '未知程序'}　{len(results)} 个档位", details=details,
-                    rows=results, config=ca)
+                    rows=results, config=ca, group_sizes=sizes, target_group_match=matched,
+                    size_range=args.size_range)
     b, cb, after = read_sweep(args.after, args.program)
     if not a or not b:
         raise ValueError("旧版日志未记录集合通信名称，请用 --program 指明两轮相同的测试程序")
     if a != b:
         raise ValueError("两次测试的集合通信不同")
-    changed = sorted(k for k in ca if ca[k] != cb[k])
-    unknown = sorted(k for k in ca if ca[k] is None or cb[k] is None)
+    after = selection(after, args.size_range)
+    if not before and not after:
+        raise ValueError("两次测量在所选消息范围内均无实测档位")
+    changed = sorted(k for k in ca if ca[k] != cb[k] and k != "out_of_bounds")
+    incompatible = [k for k in changed if k != "nccl_version" and ca[k] is not None and cb[k] is not None]
+    sizes = [group_sizes(config) for config in (ca, cb)]
+    if args.group_size and any(not s or any(n != args.group_size for n in s) for s in sizes):
+        incompatible.append("expected_group_size")
+    unknown = sorted(k for k in ca if k != "out_of_bounds" and (ca[k] is None or cb[k] is None))
     notes = [f"有变化的配置 {changed}，信息不足 {unknown}。请另查硬件、拓扑和启动参数。"]
+    if incompatible:
+        notes.append(f"分组或测量条件不兼容，仅保留原值 {incompatible}")
     results = []
     for key in sorted(set(before) | set(after)):
         x, y = before.get(key), after.get(key)
         states = [z["status"] if z else "missing" for z in (x, y)]
         delta = None
-        if states == ["valid", "valid"] and x["bus_gbps"] > 0:
-            delta = 100 * (y["bus_gbps"] / x["bus_gbps"] - 1)
-        row = dict(zip(IDENTITY, key))
+        reasons = list(incompatible)
+        if states != ["valid", "valid"]:
+            reasons.extend("baseline:" + states[0] if i == 0 else "candidate:" + states[1]
+                           for i in (0, 1) if states[i] != "valid")
         if x and y and x["iterations"] != y["iterations"]:
-            notes.append(f"{key[0]} B {key[5]} 两轮实际迭代次数不同")
-        row.update(before=x, after=y, bus_change_pct=delta)
+            reasons.append("actual_iterations")
+        if not reasons:
+            if x["bus_gbps"] > 0:
+                delta = 100 * (y["bus_gbps"] / x["bus_gbps"] - 1)
+            else:
+                reasons.append("zero_baseline")
+        row = dict(zip(IDENTITY, key))
+        row.update(before=x, after=y, bus_change_pct=delta, withheld=reasons)
         results.append(row)
-        note = f"{delta:+.2f}%" if delta is not None else f"未计算 {states}"
+        note = f"{delta:+.2f}%" if delta is not None else f"未计算 {reasons}"
         notes.append(f"{key[0]} B {key[2]} {key[3]} root={key[4]} {key[5]}　{note}")
     return dict(summary=f"{a}　共 {len(results)} 个档位，变化量仅供观察", details=notes,
-                changed_config=changed, unknown_config=unknown, pairs=results)
+                changed_config=changed, unknown_config=unknown, pairs=results,
+                size_range=args.size_range, group_sizes=sizes, incompatible=incompatible)
 
 
 def main():
@@ -221,6 +263,9 @@ def main():
     parser.add_argument("before", type=Path)
     parser.add_argument("after", type=Path, nargs="?")
     parser.add_argument("--program", help="仅当两次测试为同一个 *_perf 程序时指定")
+    parser.add_argument("--size-range", type=int, nargs=2, metavar=("MIN_BYTES", "MAX_BYTES"),
+                        help="按已核实的测试 size 字节口径筛选，包含两端")
+    parser.add_argument("--group-size", type=int, help="与测试记录中的各组成员数量核对，不能从单进程卡数推断")
     parser.add_argument("--json", action="store_true", help="输出结构化结果")
     args = parser.parse_args()
     try:

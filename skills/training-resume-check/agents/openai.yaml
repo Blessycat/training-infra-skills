@@ -1,4 +1,4 @@
 interface:
   display_name: "断点续训核验"
-  short_description: "对照连续训练和恢复分支，定位恢复边界和下一次更新的差异"
-  default_prompt: "用 $training-resume-check 对照连续训练和恢复分支，定位恢复边界和下一次更新的差异。"
+  short_description: "追踪保存边界与实际加载，定位恢复后第一处分歧"
+  default_prompt: "用 $training-resume-check 先读保存和恢复实现，再核对边界状态、输入顺序及恢复后的首次有效更新。"

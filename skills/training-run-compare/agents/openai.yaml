@@ -1,4 +1,4 @@
 interface:
   display_name: "训练实验对比"
-  short_description: "对齐可比更新，比较吞吐、数值、显存和扩展效率"
-  default_prompt: "用 $training-run-compare 对齐可比更新，比较吞吐、数值、显存和扩展效率。"
+  short_description: "核对实验条件与指标定义，对齐训练窗口后比较收益和代价"
+  default_prompt: "用 $training-run-compare 先确定两轮训练实际发生的变化与可比范围，再报告吞吐、步时、显存、数值及归因限制。"

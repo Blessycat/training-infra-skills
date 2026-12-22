@@ -1,24 +1,31 @@
 ---
 name: training-resume-check
-description: 比较连续训练与恢复分支的 PyTorch Checkpoint、分布式 DCP、Hugging Face Trainer 保存目录或原始日志，检查步号、参数、优化器、随机状态和恢复后的首次更新。
+description: 排查断点加载失败、恢复后跳步、重复训练、学习率偏移和首个更新不一致。沿保存与恢复代码核对状态、进度和输入连续性，可比较原始日志或 Checkpoint。
 ---
 
 # 断点续训核验
 
-先选择同一训练起点、相同规模与并行布局的连续分支和恢复分支。明确边界 N 为已提交的更新数。只读已写完的 Checkpoint。`S` 为本 Skill 目录。
+## 还原工程的保存约定
+
+1. 从保存触发点追到最终写入、异步完成、索引发布和恢复选择逻辑。确定打开的是哪一版，区分初始化权重、部分加载和完整续训。目录名与日志打印顺序都不足以证明保存完成。
+2. 对照保存函数和恢复函数逐一核查模型、优化器、学习率计划、混合精度状态、随机状态、数据游标和工程自己的附加状态。记录实际键名、适用条件、默认值与缺项时的处理。已关闭的功能标明不适用。
+3. 确认哪些操作会增加步号。把 N 固定为已提交的更新数，找出 N 次更新之后、N+1 次取数之前的准确边界。记录梯度累积位置、跳过更新、并行布局和重分片等影响。
+
+## 由可用证据决定比较范围
+
+- **只有一个分支**。沿真实选择路径检查加载失败、静默回退、缺失状态和数据进度。给出能证实的断点位置和仍需对照的字段，不要求用户先准备另一套文件。
+- **两份日志**。对照连续分支与恢复分支的共同步。自定义打印用[日志字段](references/log-fields.md)，恢复点可用 `--restore-marker`。检查 `same_stream_marker`、`failed_restore` 与 `comparable_steps`。没有完整步号或日志稀疏时按实际观测区间报告。
+- **两组状态**。先核对边界 N，再比已提供的 N+1。相同输入、参数状态、随机数和并行语义均已确认时，才解释首个更新差异。自定义存储插件应从写入清单与加载代码判断，不直接反序列化未知对象。
+
+`S` 为本目录。[主入口](scripts/check.py)使用真实状态文件、目录或日志。`--attempt-a`、`--attempt-b` 可分开选择重试。
 
 ```text
-python3 "$S/scripts/check.py" <连续分支> <恢复分支> [--after-a <连续分支下一步>] [--after-b <恢复分支下一步>]
-python3 "$S/scripts/check.py" <连续日志> <恢复日志> --logs [--boundary <N>] [--rank <编号>]
+python3 "$S/scripts/check.py" <连续分支> <恢复分支> [--after-a <下一步状态>] [--after-b <恢复后下一步状态>]
+python3 "$S/scripts/check.py" <连续日志> <恢复日志> --logs [--boundary <N>] [--rank <全局进程>]
 ```
 
-1. [主入口](scripts/check.py)支持单个 PyTorch 状态字典、包含 `.metadata` 的 DCP 目录、Trainer 保存目录和 Safetensors 权重。先对照 `boundary`，再提供成对的 `--after-a`、`--after-b` 检查 N+1。发现状态差异时报告字段和最早可见的分歧。若比较的只是两份权重，其他状态保持未知。
-2. 纯日志可用 `--logs`。有 Checkpoint 时也可加 `--log-a` 与 `--log-b` 交叉核对。用 `--attempt-a` 和 `--attempt-b` 指定各自的启动尝试。检查加载失败记录、恢复后首条指标、共同步的学习率、已消费工作量与数值变化。日志间隔大于一时不宣称已验证首次更新。
-3. 如果要判断同一输入上的首个更新，优先采用[训练端单步采集](references/guide.md)。上下文直接生成可比较的两份记录。不得用检查点路径或相同 loss 代替状态核验。
-4. `different_contract` 表示步号、规模或布局不适合直接比较。`partial` 表示证据不完整。`recorded_state_match` 只覆盖成功读取的字段。`--json` 输出具体缺项和两侧差异。对精度允许误差的训练，位级不同只能说明值发生过变化。
+[保存格式和读取限制](references/storage.md)说明可用的读取器。已有短训授权且仍需证明同输入首次更新时，使用[单步自动采集](references/guide.md)。
 
-## 运行环境
+## 交付
 
-日志、Trainer 进度和已生成的采集记录只需要标准库。状态值比较需要可信且及时更新的 PyTorch 2.6+ 与 NumPy。Safetensors 取值还需 safetensors。`torch.load` 仅以 `weights_only=True` 映射到 CPU，遇到自定义对象不回退。仅处理可信来源，并核实主机内存。
-
-[分布式读取器](scripts/dcp.py)将文件系统 DCP 元数据解析成数据记录，核对分片索引与字节范围，逐条读取同布局的普通归档。`--max-entry-mib` 限制单条序列化记录大小，默认 2048 MiB。存储插件、压缩变换、特殊对象和跨布局重分片需使用匹配的 [PyTorch DCP 环境](https://docs.pytorch.org/docs/stable/distributed.checkpoint.html)。
+给出实际保存与加载位置、边界编号的定义、已比较和未覆盖的状态、第一处差异及复验条件。分开描述文件一致、实际加载和更新行为。禁止覆盖原始断点。

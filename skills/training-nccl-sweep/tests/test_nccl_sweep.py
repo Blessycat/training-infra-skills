@@ -82,3 +82,29 @@ class NcclSweepTests(unittest.TestCase):
         self.assertIsNone(report["pairs"][1]["bus_change_pct"])
         log.write_text(log.read_text().replace("time", "cputime"))
         self.invoke(log, code=2)
+
+    def test_training_range_and_group_contract(self):
+        a, b = EXAMPLE / "before.json", EXAMPLE / "after.json"
+        pick = ["--size-range", "1048576", "1048576", "--group-size", "2"]
+        report = self.invoke(a, b, *pick)
+        self.assertEqual(len(report["pairs"]), 2)
+        self.assertFalse(report["incompatible"])
+        self.assertTrue(self.invoke(a, *pick)["target_group_match"])
+        self.assertIsNone(self.invoke(EXAMPLE / "measure.txt", "--group-size", 2)["target_group_match"])
+        other = self.invoke(a, b, "--group-size", 8)
+        self.assertIn("expected_group_size", other["incompatible"])
+        self.assertTrue(all(p["bus_change_pct"] is None for p in other["pairs"]))
+        self.invoke(a, b, "--size-range", 1, 10, code=2)
+        self.invoke(a, "--size-range", 10, 1, code=2)
+
+    def test_changed_context_and_unconfirmed_validation(self):
+        a = EXAMPLE / "before.json"
+        cfg = json.loads(a.read_text())
+        cfg["config"]["devices"].append({"rank": 2, "group": 0})
+        b = self.tmp / "different.json"
+        b.write_text(json.dumps(cfg))
+        result = self.invoke(a, b)
+        self.assertIn("rank_groups", result["incompatible"])
+        self.assertTrue(all(r["bus_change_pct"] is None for r in result["pairs"]))
+        b.write_text((EXAMPLE / "measure.txt").read_text().replace("validation: 1", ""))
+        self.assertEqual({row["status"] for row in self.invoke(b)["rows"]}, {"unchecked"})
