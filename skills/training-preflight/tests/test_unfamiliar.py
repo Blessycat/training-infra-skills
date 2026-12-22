@@ -92,3 +92,33 @@ class Review(unittest.TestCase):
         self.assertNotIn("config", result)
         self.assertEqual(len(result["config_candidates"]), 1)
         self.assertFalse(result["blockers"])
+
+    def test_launchers_are_not_ranked_by_framework(self):
+        local = self.root / "local.sh"
+        local.write_text("exec python engine.py --config custom.json\n")
+        (self.root / "example.sh").write_text("echo torchrun --help\n")
+        self.assertEqual(self.check(".")["launch"]["entry"], "engine.py")
+        other = self.root / "cluster.sbatch"
+        other.write_text("torchrun --standalone --nproc-per-node=8 -m torchtitan.train --config custom.json\n")
+        self.assertIn("--script", self.check(".", code=2))
+        logfile = self.root / "train.out"
+        logfile.write_text("rank=0 world_size=4 step=4 loss=1\n")
+        partial = self.check(".", "--log", logfile)
+        self.assertNotIn("launch", partial)
+        self.assertEqual(partial["world_sources"], {"log": 4})
+        self.assertEqual(partial["adapter"], "generic")
+        self.assertEqual(set(partial["script_candidates"]), {str(local), str(other)})
+        self.assertTrue(any("--script" in w for w in partial["warnings"]))
+        chosen = self.check(".", "--script", local, "--log", logfile)
+        self.assertEqual(chosen["launch"]["entry"], "engine.py")
+        self.assertEqual(chosen["observed"]["metrics"], 1)
+
+    def test_mixed_workflow_preserves_ambiguity(self):
+        script = self.root / "multi.sh"
+        script.write_text("python engine.py\ntorchrun --standalone --nproc-per-node=8 "
+                          "-m torchtitan.train --config custom.json\n")
+        result = self.check(self.root)
+        self.assertEqual(result["adapter"], "generic")
+        self.assertIsNone(result["launch"]["entry"])
+        self.assertEqual(result["world_sources"], {})
+        self.assertNotIn("config", result)

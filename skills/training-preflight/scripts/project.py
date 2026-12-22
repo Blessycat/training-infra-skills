@@ -23,14 +23,7 @@ def choose(paths, option):
 
 
 def script_candidate(path):
-    if path.suffix not in {".sh", ".sbatch", ".slurm", ".bash"}:
-        return False
-    with path.open(encoding="utf-8", errors="replace") as source:
-        return any(re.search(r"(?:^|\s|/)(?:torchrun|torch\.distributed\.run)(?:\s|$)", line)
-                   for line in source if not line.lstrip().startswith("#"))
-
-
-def python_candidate(path):
+    """Apply the same entry rules to all candidates, independent of the framework."""
     if path.suffix not in {".sh", ".sbatch", ".slurm", ".bash"} or path.stat().st_size > 2**20:
         return False
     variables = {}
@@ -39,7 +32,7 @@ def python_candidate(path):
             parts = launch.command(shlex.split(raw, comments=True), variables, [])
         except ValueError:
             continue
-        if launch.python_entry(parts):
+        if launch.python_entry(parts) or launch.torchrun_index(parts) is not None:
             return True
     return False
 
@@ -164,6 +157,7 @@ def observe(path, attempt, mapping=None):
 def analyze(args):
     root = args.project.resolve()
     script, config = args.script, args.config
+    unresolved_scripts = []
     inventory = source_review.review(root, args.entry)
     if args.framework == "generic" and (args.recipe_module or args.recipe_name):
         raise ValueError("generic 模式不能选择 TorchTitan 配方")
@@ -177,11 +171,16 @@ def analyze(args):
         raise ValueError("指定的工程路径不存在")
     elif not script:
         scripts = logs.files(root, script_candidate)
-        if not scripts:
-            scripts = logs.files(root, python_candidate)
-        script = choose(scripts, "--script")
+        if len(scripts) > 1 and (args.entry or args.log or config or args.accounting):
+            unresolved_scripts = scripts
+        else:
+            script = choose(scripts, "--script")
     issues, warnings, details, application = [], [], [], []
     result = dict(schema="training-preflight/project/v1", details=details, blockers=issues, warnings=warnings)
+    if unresolved_scripts:
+        result["script_candidates"] = [str(p) for p in unresolved_scripts[:12]]
+        warnings.append("多个启动入口均可能适用，仅检查独立提供的材料。核实后通过 --script 选择")
+        details.extend(f"待确认启动入口　{p}" for p in unresolved_scripts[:4])
     result["source_review"] = inventory
     details.extend(source_review.describe(inventory))
     if inventory["python_candidates"]:
@@ -207,7 +206,7 @@ def analyze(args):
         if application and application[0].endswith(".py") and "$" not in application[0]:
             if not any((base / application[0]).is_file() for base in (root, script.parent)):
                 warnings.append("未在工程根目录或脚本所在目录找到训练入口，请核对工作目录和容器挂载")
-    else:
+    elif not unresolved_scripts:
         warnings.append("缺少可识别的启动脚本，未核对实际启动器")
     # A section named training or parallelism says nothing about the implementation.
     titan_entry = bool(application and application[0] in {"torchtitan.train", "torchtitan/train.py"})

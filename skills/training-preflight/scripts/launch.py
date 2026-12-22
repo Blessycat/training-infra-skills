@@ -70,11 +70,23 @@ def command(parts, variables, notes):
         if token.startswith("$"):
             token = variables.get(token[1:].strip("{}"), token)
         clean.append(prefix + sep + token)
+    if clean and Path(clean[0]).name == "exec":
+        clean = clean[1:]
     for i, token in enumerate(clean):
         if (re.fullmatch(r"python(?:\d+(?:\.\d+)?)?", Path(token).name)
                 and clean[i+1:i+3] == ["-m", "torch.distributed.run"]):
             return clean[:i] + ["torchrun"] + clean[i+3:]
     return clean
+
+
+def torchrun_index(parts):
+    if not parts:
+        return None
+    if Path(parts[0]).name == "torchrun":
+        return 0
+    if Path(parts[0]).name == "srun":
+        return next((i for i, t in enumerate(parts) if Path(t).name == "torchrun"), None)
+    return None
 
 
 def python_entry(parts):
@@ -121,7 +133,7 @@ def analyze(args):
             candidate = python_entry(parts)
             if candidate:
                 python_calls.append(candidate)
-            elif Path(parts[0]).name in ("srun", "torchrun"):
+            elif torchrun_index(parts) is not None:
                 commands.append(parts)
     if any(t in script for t in ("if [", "if test ", "case ")) and commands:
         notes.append("启动命令有条件分支，以下值只描述可识别的 torchrun 分支")
@@ -144,15 +156,16 @@ def analyze(args):
     if not commands and len(python_calls) == 1:
         application = python_calls[0]
         notes.append("只确认 Python 入口，进程数需从实际调度、进程创建逻辑或日志核实")
-    elif len(commands) != 1 or not any(Path(t).name == "torchrun" for t in commands[0]):
-        notes.append("需要唯一一条直接启动的 torchrun 命令，手工核实包装器、分支或多个作业步")
+    elif len(commands) != 1 or python_calls:
+        notes.append("没有唯一可确认的训练启动命令，需核实包装器、条件分支及多个作业步")
     else:
         cmd = commands[0]
-        idx = next(i for i, t in enumerate(cmd) if Path(t).name == "torchrun")
+        idx = torchrun_index(cmd)
         run = launcher_options(cmd[idx + 1:])
         application = cmd[idx + 1 + len(run):]
         if any(t in ("&&", "||", "|", ";") or t.endswith((";", "&&", "||")) for t in cmd):
             notes.append("复合命令请手工核实")
+            application = []
         elif idx > 1:
             notes.append("srun 存在额外参数，需要核实调度器实际任务数")
         elif idx == 1:
