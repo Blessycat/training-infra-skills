@@ -77,9 +77,29 @@ def command(parts, variables, notes):
     return clean
 
 
+def python_entry(parts):
+    """Recognize a literal Python entry, not its worker count or dynamic command substitutions."""
+    if not parts:
+        return None
+    offset = 1 if Path(parts[0]).name in ("exec", "srun") else 0
+    if offset == len(parts) or not re.fullmatch(r"python(?:\d+(?:\.\d+)?)?", Path(parts[offset]).name):
+        return None
+    rest = parts[offset+1:]
+    while rest and rest[0] in ("-B", "-u", "-O", "-OO", "-I", "-E", "-s"):
+        rest = rest[1:]
+    if not rest or any(t in ("&&", "||", "|", ";") or t.endswith((";", "&&", "||")) for t in rest):
+        return None
+    if rest[0] == "-m" and len(rest) > 1 and re.fullmatch(r"[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*", rest[1]):
+        return rest[1:]
+    if not rest[0].startswith("-") and rest[0].endswith(".py") and "$" not in rest[0]:
+        return rest
+    return None
+
+
 def analyze(args):
     directives, commands, issues, notes = [], [], [], []
     variables = {}
+    python_calls = []
     seen = False
     script = args.script.read_text(encoding="utf-8").replace("\\\n", " ")
     for i, line in enumerate(script.splitlines(), 1):
@@ -98,7 +118,10 @@ def analyze(args):
                 continue
             if not parts:
                 continue
-            if Path(parts[0]).name in ("srun", "torchrun"):
+            candidate = python_entry(parts)
+            if candidate:
+                python_calls.append(candidate)
+            elif Path(parts[0]).name in ("srun", "torchrun"):
                 commands.append(parts)
     if any(t in script for t in ("if [", "if test ", "case ")) and commands:
         notes.append("启动命令有条件分支，以下值只描述可识别的 torchrun 分支")
@@ -118,7 +141,10 @@ def analyze(args):
             issues.append("脚本请求的设备数与提供的每节点设备数不同")
         devices = args.devices_per_node
     workers, launchers, requested, application = None, None, None, []
-    if len(commands) != 1 or not any(Path(t).name == "torchrun" for t in commands[0]):
+    if not commands and len(python_calls) == 1:
+        application = python_calls[0]
+        notes.append("只确认 Python 入口，进程数需从实际调度、进程创建逻辑或日志核实")
+    elif len(commands) != 1 or not any(Path(t).name == "torchrun" for t in commands[0]):
         notes.append("需要唯一一条直接启动的 torchrun 命令，手工核实包装器、分支或多个作业步")
     else:
         cmd = commands[0]
@@ -163,7 +189,9 @@ def analyze(args):
         notes.append("无法从字面量确认进程数和设备容量")
     if hasattr(args, "application"):
         args.application[:] = application
-    return dict(nodes=nodes, nnodes=requested, nproc_per_node=workers, summary=f"静态估计进程数 {world or '未知'}，设备数 {capacity or '未知'}，发现 {len(issues)} 处冲突。",
+    entry = application[0] if application and re.fullmatch(r"[\w./-]+", application[0]) else None
+    return dict(nodes=nodes, nnodes=requested, nproc_per_node=workers, entry=entry,
+                summary=f"静态估计进程数 {world or '未知'}，设备数 {capacity or '未知'}，发现 {len(issues)} 处冲突。",
                 details=issues + notes, issues=issues, unverified=notes, estimated_workers=world, devices=capacity)
 
 

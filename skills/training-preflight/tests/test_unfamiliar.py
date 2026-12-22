@@ -72,3 +72,23 @@ class Review(unittest.TestCase):
         narrowed = self.check(self.root, "--entry", self.code)["source_review"]
         self.assertFalse(narrowed["partial"])
         self.assertIn("--entry", self.check(self.root, "--entry", __file__, code=2))
+
+    def test_direct_python_entry_and_ignored_neighbor(self):
+        (self.root / "example.json").write_text('{"train_batch_size":16,"world_size":256}')
+        self.config.write_text('{"world_size":4,"training":{"precision":"custom"}}')
+        script = self.root / "start.sh"
+        for application, entry in (("python -u engine.py", "engine.py"), ("python3 -B -m engine", "engine"),
+                                   ("srun python3.11 engine.py", "engine.py")):
+            script.write_text("CFG=custom.json\n" + application + " --config=$CFG --key not_exported\n")
+            result = self.check(self.root)
+            self.assertEqual(result["launch"]["entry"], entry)
+            self.assertEqual(result["world_sources"], {"config": 4})
+            self.assertEqual(result["adapter"], "generic")
+            self.assertTrue(result["config"].endswith("custom.json"))
+            self.assertNotIn("not_exported", str(result))
+        script.write_text("python engine.py --config=$DYNAMIC\n")
+        result = self.check(self.root, "--world-size", "4")
+        self.assertEqual(result["world_sources"], {"--world-size": 4})
+        self.assertNotIn("config", result)
+        self.assertEqual(len(result["config_candidates"]), 1)
+        self.assertFalse(result["blockers"])

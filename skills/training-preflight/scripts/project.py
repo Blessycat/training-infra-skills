@@ -4,6 +4,7 @@ import csv
 from datetime import datetime
 from pathlib import Path
 import re
+import shlex
 import sys
 
 import launch
@@ -26,6 +27,20 @@ def script_candidate(path):
     with path.open(encoding="utf-8", errors="replace") as source:
         return any(re.search(r"(?:^|\s|/)(?:torchrun|torch\.distributed\.run)(?:\s|$)", line)
                    for line in source if not line.lstrip().startswith("#"))
+
+
+def python_candidate(path):
+    if path.suffix not in {".sh", ".sbatch", ".slurm", ".bash"} or path.stat().st_size > 2**20:
+        return False
+    variables = {}
+    for raw in path.read_text(encoding="utf-8", errors="replace").replace("\\\n", " ").splitlines():
+        try:
+            parts = launch.command(shlex.split(raw, comments=True), variables, [])
+        except ValueError:
+            continue
+        if launch.python_entry(parts):
+            return True
+    return False
 
 
 def recipe_candidate(path):
@@ -149,7 +164,10 @@ def analyze(args):
     elif not root.is_dir():
         raise ValueError("指定的工程路径不存在")
     elif not script:
-        script = choose(logs.files(root, script_candidate), "--script")
+        scripts = logs.files(root, script_candidate)
+        if not scripts:
+            scripts = logs.files(root, python_candidate)
+        script = choose(scripts, "--script")
     issues, warnings, details, application = [], [], [], []
     result = dict(schema="training-preflight/project/v1", details=details, blockers=issues, warnings=warnings)
     result["source_review"] = inventory
@@ -168,6 +186,8 @@ def analyze(args):
         issues.extend(job["issues"])
         warnings.extend(job["unverified"])
         details.append(f"{script}　{job['summary']}")
+        if job["entry"]:
+            details.append(f"启动入口　{job['entry']}")
         if job["estimated_workers"]:
             worlds["launcher"] = job["estimated_workers"]
         if application and not config:
@@ -189,7 +209,11 @@ def analyze(args):
     if not config and titan:
         doc, config = project_config.resolve_titan(root, application, args, warnings)
     if not config and args.project.is_dir() and not (args.recipe_module or args.recipe_name):
-        config = choose(logs.files(root, recipe_candidate), "--config")
+        candidates = logs.files(root, recipe_candidate)
+        if candidates:
+            result["config_candidates"] = [str(p) for p in candidates[:12]]
+            warnings.append("存在未证实被启动命令引用的配置文件，未将其作为生效值。核实后可选 --config")
+            details.extend(f"候选配置　{p}" for p in candidates[:4])
     if config and config.suffix.lower() == ".py" and not doc and not titan:
         warnings.append("Python 配置需沿调用链读取，未执行配置。可用 --entry 定位代码")
     if config:
@@ -220,7 +244,7 @@ def analyze(args):
     else:
         warnings.append("尚未核对运行日志")
     if not (config or script or args.log or args.accounting or inventory["python_candidates"]
-            or inventory["launchers"] or inventory["manifests"]):
+            or inventory["launchers"] or inventory["manifests"] or result.get("config_candidates")):
         raise ValueError("未发现启动脚本或支持的配方，请明确给出 --script、--config 或 --log")
     result["world_sources"] = worlds
     if len(set(worlds.values())) > 1:
