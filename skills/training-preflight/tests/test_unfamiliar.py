@@ -122,3 +122,22 @@ class Review(unittest.TestCase):
         self.assertIsNone(result["launch"]["entry"])
         self.assertEqual(result["world_sources"], {})
         self.assertNotIn("config", result)
+        self.assertEqual(result["launch"]["candidates"], [{"line": 1, "kind": "python"},
+                                                           {"line": 2, "kind": "torchrun"}])
+        first = self.check(self.root, "--launcher-line", 1)
+        self.assertEqual(first["launch"]["entry"], "engine.py")
+        self.assertEqual(first["adapter"], "generic")
+        second = self.check(self.root, "--launcher-line", 2, code=1)
+        self.assertEqual(second["world_sources"], {"launcher": 8})
+        self.assertEqual(second["adapter_source"], "entrypoint")
+
+    def test_same_launcher_and_physical_lines(self):
+        (self.root / "job.sh").write_text("#!/bin/bash\npython prep.py \\\n  --format xyz\n"
+                                          "exec python engine.py --config custom.json\n")
+        choices = self.check(".")["launch"]["candidates"]
+        self.assertEqual([c["line"] for c in choices], [2, 4])
+        self.assertIn("--launcher-line", self.check(".", "--launcher-line", 3, code=2))
+        selected = self.check(".", "--launcher-line", 4)
+        self.assertEqual(selected["launch"]["entry"], "engine.py")
+        self.assertEqual(selected["launch"]["selected_line"], 4)
+        self.assertEqual(selected["config"], str(self.config))

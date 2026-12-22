@@ -25,7 +25,7 @@ description: 接手陌生训练工程、首次启动、扩容或启动慢时，�
 `S` 为本 Skill 目录。[工程检查](scripts/project.py)返回源码候选、启动参数、配置和日志交叉检查结果。可先传单个 Python 文件。脚本不认识的启动器仍可按上面的步骤直接阅读。
 
 ```text
-python3 "$S/scripts/project.py" <工程目录或文件> [--entry <Python入口>] [--script <脚本>] [--config <配置>] [--log <作业日志>]
+python3 "$S/scripts/project.py" <工程目录或文件> [--entry <Python入口>] [--script <脚本>] [--launcher-line <命令首行>] [--config <配置>] [--log <作业日志>]
 ```
 
 [启动器和框架适配范围](references/adapters.md)说明自动推断、显式选择和限制。自定义字段按[原始日志读取方法](references/log-fields.md)绑定。补充核对见[训练依赖与短训](references/checks.md)。

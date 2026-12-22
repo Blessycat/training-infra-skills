@@ -190,15 +190,19 @@ def analyze(args):
     worlds = {}
     if args.world_size is not None:
         worlds["--world-size"] = preflight.integer(args.world_size, "world_size")
+    if args.launcher_line is not None and not script:
+        raise ValueError("--launcher-line 需要明确的启动脚本，请同时指定 --script")
     if script:
         job = launch.analyze(argparse.Namespace(script=script, devices_per_node=args.devices_per_node,
-                                                application=application))
+                                                application=application, launcher_line=args.launcher_line))
         result.update(script=str(script), launch=job)
         issues.extend(job["issues"])
         warnings.extend(job["unverified"])
         details.append(f"{script}　{job['summary']}")
         if job["entry"]:
-            details.append(f"启动入口　{job['entry']}")
+            details.append(f"启动入口　{script}:{job['selected_line']}　{job['entry']}")
+        elif len(job["candidates"]) > 1:
+            details.extend(f"启动候选　{script}:{c['line']}　{c['kind']}" for c in job["candidates"][:12])
         if job["estimated_workers"]:
             worlds["launcher"] = job["estimated_workers"]
         if application and not config:
@@ -336,6 +340,7 @@ def main():
         parser.add_argument("--" + name, type=Path)
     for name in ("devices-per-node", "world-size", "devices", "data-replicas", "attempt"):
         parser.add_argument("--" + name, type=int)
+    parser.add_argument("--launcher-line", type=int, help="选择启动命令在原脚本中的首行，行号从 1 开始")
     parser.add_argument("--entry", type=Path, help="限定源码导航范围，不执行文件")
     parser.add_argument("--framework", choices=("auto", "generic", "torchtitan"), default="auto",
                         help="默认根据启动入口启用专项检查，无法判断时保留通用检查")
