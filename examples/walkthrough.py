@@ -9,7 +9,7 @@ import tempfile
 SKILLS = Path(__file__).resolve().parents[1] / "skills"
 PREFLIGHT = SKILLS / "training-preflight"
 COMPARE = SKILLS / "training-run-compare"
-PROFILE = SKILLS / "fsdp2-profile-analysis"
+PROFILE = SKILLS / "fsdp2-profiling-analysis"
 # Only the example data builder is shared. Installed skills have no cross-imports.
 sys.path.insert(0, str(PREFLIGHT / "examples"))
 from demo import fake_evidence

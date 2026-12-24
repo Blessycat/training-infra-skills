@@ -161,7 +161,7 @@ class Library(unittest.TestCase):
         events = [{"name": "ProfilerStep#2", "ph": "X", "ts": 12, "dur": 20},
                   {"name": "FSDP::all_gather (block.2)", "ph": "X", "ts": 15, "dur": 5}]
         raw = json.dumps({"distributedInfo": {"rank": 1}, "traceEvents": events})
-        for path in (source, SKILLS / "fsdp2-profile-analysis/scripts/fsdp_profile/trace_stream.py"):
+        for path in (source, SKILLS / "fsdp2-profiling-analysis/scripts/fsdp_profile/trace_stream.py"):
             with self.subTest(path=path):
                 spec = importlib.util.spec_from_file_location("reader", path)
                 module = importlib.util.module_from_spec(spec)

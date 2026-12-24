@@ -1,13 +1,13 @@
 # 从一份采集生成报告
 
-以下命令使用 Bash 或 Zsh。需要 Python 3.9+，所有分析在本地完成。把 `S` 设为包含 `SKILL.md` 的目录。完整安装时也可直接设为 `"$HOME/.codex/skills/fsdp2-profile-analysis"`。
+以下命令使用 Bash 或 Zsh。需要 Python 3.9+，所有分析在本地完成。把 `S` 设为包含 `SKILL.md` 的目录。完整安装时也可直接设为 `"$HOME/.codex/skills/fsdp2-profiling-analysis"`。
 
 ## 先确认采到了哪些 Step
 
 以下以用户目录安装为例。第三行会创建合成数据并打印示例报告的位置。手头有真实数据时跳过第三行，把 `RUN` 换成一轮采集的根目录或一个 `ASCEND_PROFILER_OUTPUT`。
 
 ```bash
-S="$HOME/.codex/skills/fsdp2-profile-analysis"
+S="$HOME/.codex/skills/fsdp2-profiling-analysis"
 OUT=$(mktemp -d)
 python3 "$S/examples/make_demo.py" "$OUT/demo" --report
 RUN="$OUT/demo/A"

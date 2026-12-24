@@ -11,7 +11,7 @@
 | [数值排查](../skills/training-numerics-debug/SKILL.md) | 主损失、辅助损失和不同打印频率的梯度 | 归约范围、最后相符位置、首个异常区间 | 混用不同损失、精度或归约组 |
 | [单步分析](../skills/training-step-analysis/SKILL.md) | 自定义步标记、嵌套取数区间和重叠内核 | 训练线程、窗口、区间并集和对应的打点代码 | 直接累加多流时间或将未覆盖时间当成收益 |
 | [跨 Rank 分析](../skills/training-rank-skew/SKILL.md) | 不同角色的进程、缺步和分组源码 | 可比成员、完整步、反复性与通信等待方向 | 本地进程号替代全局编号，或混合不同流水线阶段 |
-| [FSDP2](../skills/fsdp2-profile-analysis/SKILL.md) | 自研包装器、主机范围及部分设备事件 | 后端依据、可关联事件数和剩余事件的证据缺口 | 凭 AllGather 名称猜模块或从主机标记推断预取收益 |
+| [FSDP2](../skills/fsdp2-profiling-analysis/SKILL.md) | 自研包装器、主机范围及部分设备事件 | 后端依据、可关联事件数和剩余事件的证据缺口 | 凭 AllGather 名称猜模块或从主机标记推断预取收益 |
 | [显存分析](../skills/training-memory-analysis/SKILL.md) | 按阶段输出的容量读数、报错与不完整快照 | 计数器定义、观测最大值、失败请求和保留范围 | 把已打印最大值当作设备全程峰值 |
 | [NCCL 基线](../skills/training-nccl-sweep/SKILL.md) | 实际通信组及不同测试条件的测量 | 消息档位、校验状态、不可比项和实测原值 | 组规模不同仍计算涨跌，或外推训练收益 |
 | [实验对比](../skills/training-run-compare/SKILL.md) | 两个版本、不同日志键名和时间单位 | 真实变更、单位换算、可比区间、收益与代价 | 把局部打印值当作全局吞吐或将相关性写成因果 |

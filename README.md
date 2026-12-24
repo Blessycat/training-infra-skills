@@ -4,6 +4,52 @@
 
 每个 Skill 可以独立安装。Agent 负责阅读训练代码、确认运行配置和解释分析结果。配套脚本用于读取原始文件、计算指标和核对可重复验证的条件。默认采用只读分析。
 
+## FSDP2 训练性能诊断
+
+[**fsdp2-profiling-analysis**](skills/fsdp2-profiling-analysis/SKILL.md) 按 [MindSpeed 26.1.0 调优指南](skills/fsdp2-profiling-analysis/references/sources.md) 排查通信、算子计算、Host 下发和显存瓶颈，生成一份可离线打开的交互式 HTML 报告。首页直接回答**先查哪里、证据在哪个阶段、下一次实验验证什么**。
+
+在仓库根目录运行下面的命令，打开终端打印的 `report.html` 路径即可体验。示例使用合成数据，只需 Python 3.9 及以上版本，无需加速卡。
+
+```bash
+python3 scripts/toolbox.py demo fsdp2-profiling-analysis
+```
+
+![合成报告总览。100 ms 窗口中计算占 76%，未掩盖通信占 21%，设备空闲占 3%，未采集显存峰值。](docs/images/fsdp2-profiling-overview.png)
+
+**这一步为什么先查通信？** 示例窗口长 100 ms，通信共占 43 ms，其中 22 ms 与计算重叠，剩下的 **21 ms** 需要继续定位。报告把通信拆到前向、反向和优化器阶段，再沿调用链核对模块、通信组与参数首次使用时机。
+
+<details>
+<summary><strong>优化特性选型 · 看到 13 ms 的 AllGather，该加深预取吗？</strong></summary>
+
+`layers.1` 的这次前向 AllGather 持续 13 ms，其中 8 ms 与计算重叠，2 ms 与其他通信并发，独占 3 ms。**先核验前向预取，暂缓调整反向预取。** 需要确认参数是否拖慢首个使用它的算子，并检查峰值显存余量。反向窗口还缺少能关联到模块的参数聚合记录。
+
+![前向与反向预取的关联次数、重叠时间和独占尾段，以及各项优化特性的选择理由和验收条件](docs/images/fsdp2-profiling-prefetch.png)
+
+</details>
+
+<details>
+<summary><strong>微步对照 · 第二个微步多花的 13 ms 在哪里？</strong></summary>
+
+微步 2 用时 53 ms，微步 1 用时 40 ms。差值中，计算增加 6 ms，未掩盖通信增加 7 ms，设备空闲没有变化。在 HTML 中可切换前向和反向，继续比较同一对微步。
+
+![微步选择器与分段条形图。差值表显示计算增加 6 ms，未掩盖通信增加 7 ms](docs/images/fsdp2-profiling-microsteps.png)
+
+</details>
+
+### 用自己的采集生成报告
+
+以 Codex 为例，在仓库根目录安装这个 Skill。
+
+```bash
+python3 scripts/toolbox.py install fsdp2-profiling-analysis --dest "$HOME/.codex/skills" --apply
+```
+
+安装后，把采集目录或 Trace 文件交给 Agent。支持 Ascend Profiler 导出、整步 CSV 和 PyTorch Chrome Trace。若有同一轮的训练配置、日志和模型代码，可以一并提供，用来确认通信用途和已启用的特性。
+
+> 用 `$fsdp2-profiling-analysis` 分析这轮采集。按通信、算子计算、Host 下发和显存逐项排查，定位到具体阶段和模块。给出优先验证的优化特性、暂缓其他方案的理由和复测指标，生成完整 HTML 报告。
+
+[安装方法](#安装) · [各类输入与命令](skills/fsdp2-profiling-analysis/references/commands.md) · [瓶颈排查与特性选型](skills/fsdp2-profiling-analysis/references/diagnosis.md)
+
 ## 通用任务
 
 8 个通用 Skill 按工程任务组织，适用于开源框架和自研训练工程。可以从现有源码、日志或采集记录开始，分析范围取决于材料中能确认的信息。
@@ -26,7 +72,7 @@
 | Skill | 常用材料 | 核对内容 |
 | --- | --- | --- |
 | [safetensors-checkpoint-audit](skills/safetensors-checkpoint-audit/SKILL.md) | 模型目录、权重索引、分片或参考权重 | 文件完整性、键名、形状和数据类型差异 |
-| [fsdp2-profile-analysis](skills/fsdp2-profile-analysis/SKILL.md) | Ascend Profiler 导出、整步 CSV 或 PyTorch Trace | 排查通信、算子、Host 下发和显存瓶颈，生成含优化选型的离线 HTML |
+| [fsdp2-profiling-analysis](skills/fsdp2-profiling-analysis/SKILL.md) | Ascend Profiler 导出、整步 CSV 或 PyTorch Trace | 排查通信、算子、Host 下发和显存瓶颈，生成含优化选型的离线 HTML |
 | [training-nccl-sweep](skills/training-nccl-sweep/SKILL.md) | 通信调用与 nccl-tests 输出 | 对应消息范围内的正确性、延迟和总线带宽 |
 
 ## 环境要求

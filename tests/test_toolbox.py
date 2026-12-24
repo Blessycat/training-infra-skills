@@ -76,7 +76,7 @@ class Installation(unittest.TestCase):
 
     def test_profile_alone(self):
         with tempfile.TemporaryDirectory() as tmp:
-            skill = shutil.copytree(SKILLS / "fsdp2-profile-analysis", Path(tmp) / "one skill")
+            skill = shutil.copytree(SKILLS / "fsdp2-profiling-analysis", Path(tmp) / "one skill")
             proc = call(skill / "examples/make_demo.py", Path(tmp) / "demo", "--report")
             self.assertEqual(proc.returncode, 0, proc.stderr)
             self.assertTrue((Path(tmp) / "demo/report.html").is_file())

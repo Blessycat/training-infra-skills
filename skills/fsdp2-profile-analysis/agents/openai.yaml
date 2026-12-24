@@ -1,4 +1,0 @@
-interface:
-  display_name: "FSDP2 性能诊断与选型"
-  short_description: "排查通信、算子、下发和显存瓶颈，生成含特性选型与验证方案的离线 HTML 报告"
-  default_prompt: "用 $fsdp2-profile-analysis 分析这次训练采集，按四类瓶颈逐项核对证据，给出首选优化特性、原因和验证方案，生成完整 HTML 报告。"

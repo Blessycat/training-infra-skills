@@ -82,7 +82,7 @@ class DistributedRun(unittest.TestCase):
             self.assertEqual(local["step"], 2)
             self.assertGreaterEqual(local["host_next_us"], windows[0]["host_next_us"])
             self.assertLessEqual(local["window_us"], windows[0]["window_us"])
-            trace_cli = ROOT / "skills/fsdp2-profile-analysis/scripts/trace_markers.py"
+            trace_cli = ROOT / "skills/fsdp2-profiling-analysis/scripts/trace_markers.py"
             for bounds, expected in [(("--step", 2), windows[0]),
                                      (("--start-us", local["start_us"], "--end-us", local["end_us"]), local)]:
                 with self.subTest(rank=rank, bounds=bounds):

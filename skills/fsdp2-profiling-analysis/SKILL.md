@@ -1,5 +1,5 @@
 ---
-name: fsdp2-profile-analysis
+name: fsdp2-profiling-analysis
 description: 离线分析 Ascend PyTorch FSDP2、TorchTitan 和 MindSpeed 训练 Profiling。用户提供 Profiler DB、整步 CSV、Chrome Trace 或分析 JSON，想定位慢步、通信与预取、算子计算、Host 下发或显存瓶颈，比较多卡或两轮训练，或需要有证据和理由的优化特性选型及完整 HTML 诊断报告时使用。
 ---
 

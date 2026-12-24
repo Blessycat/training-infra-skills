@@ -86,7 +86,7 @@
       }
     },
     {
-      "name": "fsdp2-profile-analysis",
+      "name": "fsdp2-profiling-analysis",
       "domain": "performance",
       "title": "FSDP2 性能诊断与选型",
       "kind": "Ascend Profiler 导出、整步 CSV 或 PyTorch Trace",

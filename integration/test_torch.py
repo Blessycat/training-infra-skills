@@ -13,7 +13,7 @@ from torch.profiler import profile, ProfilerActivity, record_function
 
 ROOT = Path(__file__).resolve().parents[1]
 SKILLS = ROOT / "skills"
-sys.path.insert(0, str(SKILLS / "fsdp2-profile-analysis/scripts/fsdp_profile"))
+sys.path.insert(0, str(SKILLS / "fsdp2-profiling-analysis/scripts/fsdp_profile"))
 from trace_stream import Reader
 sys.path.insert(0, str(SKILLS / "training-numerics-debug/scripts"))
 from capture import capture
