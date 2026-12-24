@@ -26,7 +26,7 @@
 | Skill | 常用材料 | 核对内容 |
 | --- | --- | --- |
 | [safetensors-checkpoint-audit](skills/safetensors-checkpoint-audit/SKILL.md) | 模型目录、权重索引、分片或参考权重 | 文件完整性、键名、形状和数据类型差异 |
-| [fsdp2-profile-analysis](skills/fsdp2-profile-analysis/SKILL.md) | 分片实现、Ascend Profiler 导出或 PyTorch Trace | 通信归属、预取时序和梯度同步 |
+| [fsdp2-profile-analysis](skills/fsdp2-profile-analysis/SKILL.md) | Ascend Profiler 导出、整步 CSV 或 PyTorch Trace | 排查通信、算子、Host 下发和显存瓶颈，生成含优化选型的离线 HTML |
 | [training-nccl-sweep](skills/training-nccl-sweep/SKILL.md) | 通信调用与 nccl-tests 输出 | 对应消息范围内的正确性、延迟和总线带宽 |
 
 ## 环境要求

@@ -1,12 +1,11 @@
 #!/usr/bin/env python3
-"""Analyze Ascend exports or a PyTorch Chrome Trace without importing the training project."""
+"""Read Ascend profiler exports without importing torch or executing workloads."""
 
 import argparse
 import csv
 import json
 import sqlite3
 import sys
-import zlib
 from decimal import Decimal as Decimal
 from decimal import InvalidOperation
 from pathlib import Path
@@ -32,14 +31,7 @@ from fsdp_profile.timeline import status as status
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("directory", type=Path, help="Ascend 采集目录或单个 Chrome Trace 文件")
-    parser.add_argument("--json", action="store_true", help="默认输出 JSON")
-    group = parser.add_argument_group("Chrome Trace")
-    group.add_argument("--step-prefix", help="训练步标记的字面前缀，后接十进制步号")
-    group.add_argument("--pid", help="主机进程 ID")
-    group.add_argument("--start-us", help="窗口起点，绝对微秒")
-    group.add_argument("--end-us", help="窗口终点，绝对微秒")
-    group.add_argument("--overlap-pid", help="核实过的 Ascend Overlap Analysis 进程号")
+    parser.add_argument("directory", type=Path)
     parser.add_argument(
         "--inspect",
         action="store_true",
@@ -74,33 +66,6 @@ def main():
     parser.add_argument("--step", type=int, help="Full profiler Step ID, required for --cluster")
     args = parser.parse_args()
     try:
-        if (args.directory.is_dir() and not args.cluster and args.scope == "capture" and
-                all(value is None for value in (args.start, args.end, args.rank, args.step, args.origin_ns,
-                                                  args.group_map, args.layer_map, args.rank_timing))):
-            args.inspect = True
-        trace_options = any(x is not None for x in (args.pid, args.start_us, args.end_us, args.overlap_pid))
-        if args.step_prefix is not None and (not args.directory.is_file() or not args.step_prefix.strip()
-                                            or not args.inspect and args.step is None):
-            raise ValueError("--step-prefix 需要 Trace 文件及 --step 或 --inspect")
-        if args.directory.is_file():
-            import trace_markers
-            from fsdp_profile.kineto import inventory as trace_inventory
-            if args.cluster or args.scope != "capture" or any(x is not None for x in (
-                    args.rank, args.start, args.end, args.origin_ns, args.group_map, args.layer_map, args.rank_timing)):
-                raise ValueError("单份 Trace 使用 --pid 和 --step 或微秒窗口，不能混用 Ascend 目录参数")
-            source = trace_markers.read_trace(args.directory)
-            if args.inspect:
-                if trace_options or args.step is not None:
-                    raise ValueError("--inspect 仅用于查看采集内容")
-                report = trace_inventory(source, args.step_prefix or "ProfilerStep#")
-            else:
-                report = trace_markers.trace_report(source, pid=args.pid, step=args.step, overlap_pid=args.overlap_pid,
-                                                    start_us=args.start_us, end_us=args.end_us,
-                                                    step_prefix=args.step_prefix or "ProfilerStep#")
-            print(json.dumps(report, ensure_ascii=False, indent=2, allow_nan=False))
-            return 0
-        if trace_options:
-            raise ValueError("Trace 选项需要指定单份原始 Trace 文件")
         if args.inspect and (
             args.cluster
             or args.scope != "capture"
@@ -191,9 +156,6 @@ def main():
         AttributeError,
         OverflowError,
         csv.Error,
-        EOFError,
-        RecursionError,
-        zlib.error,
     ) as exc:
         print(f"Analysis stopped: {exc}", file=sys.stderr)
         return 2

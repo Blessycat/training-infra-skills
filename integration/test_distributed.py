@@ -82,13 +82,19 @@ class DistributedRun(unittest.TestCase):
             self.assertEqual(local["step"], 2)
             self.assertGreaterEqual(local["host_next_us"], windows[0]["host_next_us"])
             self.assertLessEqual(local["window_us"], windows[0]["window_us"])
-            view = cli("fsdp2-profile-analysis", source, "--inspect")
-            self.assertTrue(any(item["fsdp_markers"] > 0 for item in view["host_processes"].values()))
-            markers = cli("fsdp2-profile-analysis", source, "--step", 2)["fsdp2"]["host_markers"]
-            self.assertTrue(any(item["marker"] == "all_gather" for item in markers), markers)
-            fsdp = cli("fsdp2-profile-analysis", source, "--step-prefix", "update/", "--step", 2)
-            self.assertEqual(fsdp["fsdp2"]["evidence"]["level"], "host_only")
-            self.assertAlmostEqual(fsdp["window"]["duration_s"] * 1e6, local["window_us"], delta=0.01)
+            trace_cli = ROOT / "skills/fsdp2-profile-analysis/scripts/trace_markers.py"
+            for bounds, expected in [(("--step", 2), windows[0]),
+                                     (("--start-us", local["start_us"], "--end-us", local["end_us"]), local)]:
+                with self.subTest(rank=rank, bounds=bounds):
+                    proc = subprocess.run([sys.executable, "-B", str(trace_cli), source, *map(str, bounds)],
+                                          cwd=root, text=True, capture_output=True)
+                    self.assertEqual(proc.returncode, 0, proc.stderr)
+                    fsdp = json.loads(proc.stdout)
+                    markers = fsdp["fsdp2"]["host_markers"]
+                    self.assertTrue(any(item["marker"] == "all_gather" for item in markers), markers)
+                    self.assertNotIn("metrics", fsdp)
+                    self.assertNotIn("events", fsdp["fsdp2"])
+                    self.assertAlmostEqual(fsdp["window"]["duration_s"] * 1e6, expected["window_us"], delta=0.01)
         self.assertGreaterEqual(len(list((root / "saved").glob("*.distcp"))), 2)
         state = cli("training-resume-check", "saved", "saved")["boundary"]
         self.assertEqual(state["a"]["step"], 3)

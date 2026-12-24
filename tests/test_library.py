@@ -1,4 +1,6 @@
 """Try public commands from outside the checkout, with no training framework installed."""
+import importlib.util
+import io
 import json
 from pathlib import Path
 import shutil
@@ -152,9 +154,21 @@ class Library(unittest.TestCase):
         self.assertNotIn("差异字段", fixed)
 
     def test_standalone_reader_tracks_the_reference_implementation(self):
-        source = SKILLS / "fsdp2-profile-analysis/scripts/fsdp_profile/trace_stream.py"
-        for name in ("training-step-analysis", "training-rank-skew"):
-            self.assertEqual((SKILLS / name / "scripts/trace_stream.py").read_bytes(), source.read_bytes())
+        source = SKILLS / "training-step-analysis/scripts/trace_stream.py"
+        self.assertEqual((SKILLS / "training-rank-skew/scripts/trace_stream.py").read_bytes(),
+                         source.read_bytes())
+        # The independent FSDP2 reader consumes events without retaining distributedInfo.
+        events = [{"name": "ProfilerStep#2", "ph": "X", "ts": 12, "dur": 20},
+                  {"name": "FSDP::all_gather (block.2)", "ph": "X", "ts": 15, "dur": 5}]
+        raw = json.dumps({"distributedInfo": {"rank": 1}, "traceEvents": events})
+        for path in (source, SKILLS / "fsdp2-profile-analysis/scripts/fsdp_profile/trace_stream.py"):
+            with self.subTest(path=path):
+                spec = importlib.util.spec_from_file_location("reader", path)
+                module = importlib.util.module_from_spec(spec)
+                spec.loader.exec_module(module)
+                self.assertEqual(list(module.Reader(io.StringIO(raw), chunk_size=9).events()), events)
+                with self.assertRaises(ValueError):
+                    list(module.Reader(io.StringIO(raw[:-1])).events())
 
     def test_native_log_reader_is_identical_in_installed_skills(self):
         reference = (SKILLS / "training-preflight/scripts/native_logs.py").read_bytes()

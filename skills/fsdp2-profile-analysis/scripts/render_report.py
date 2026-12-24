@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Render analyzer JSON as a self-contained, escaped inline HTML fragment.
+"""Render a full HTML report (--output/--standalone) or a compact inline fragment.
 
-Usage: python3 render_report.py analysis.json > <task-owned>/profile-report.html
-Use --standalone for a portable HTML file with its own document head.
-Only the Python standard library is required. No script or network is emitted.
+--output writes an offline interactive file. --standalone prints a script-free
+document to stdout. The default is interactive HTML on stdout. Use --fragment
+for the compact compatibility view.
 """
 
 from __future__ import annotations
@@ -19,6 +19,7 @@ from pathlib import Path
 if str(Path(__file__).resolve().parent) not in sys.path:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
 from fsdp_profile import report_sections as sections
+from fsdp_profile import long_report, runtime
 
 MISSING = "未记录"
 STATUSES = {
@@ -281,7 +282,7 @@ def render(data):
     parts.append("<style>" + css.replace("#ROOT", "#" + root) + "</style>")
     if data.get("example") is True:
         parts.append(
-            '<div class="card"><strong>合成示例 · 先看 layers.1</strong><p>这次 AllGather 持续了 13 ms。把它放回时间线上，8 ms 有计算在跑，2 ms 还有别的通信，只有 3 ms 单独露在外面。下方可展开看这次预取和随后拷出的时间。</p></div>'
+            '<div class="card"><strong>合成示例</strong><p>下列数据用于验证诊断流程。</p></div>'
         )
     if data.get("source_kind") == "step_summary":
         return "\n".join(parts + [sections.summary(data, table), "</section>"])
@@ -482,24 +483,36 @@ def render(data):
     return "\n".join(parts)
 
 
-def document(data):
-    return (
-        '<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">'
-        '<meta name="viewport" content="width=device-width,initial-scale=1">'
-        '<meta name="color-scheme" content="light dark">'
-        "<title>FSDP2 性能分析</title></head><body>" + render(data) + "</body></html>"
-    )
+def document(data, context=None, *, interactive=False):
+    return long_report.build(data, context or {}, render(data), interactive)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("report", type=Path, help="Analyzer JSON report path")
-    parser.add_argument("--standalone", action="store_true", help="Write a full HTML document")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--standalone", action="store_true", help="Print full static HTML without scripts")
+    mode.add_argument("--fragment", action="store_true", help="Print only the compact legacy fragment")
+    parser.add_argument("--context", type=Path, help="Verified facts bound to this rank and window")
+    mode.add_argument("--output", type=Path, help="Create a new self-contained interactive .html file")
     args = parser.parse_args()
+    if args.fragment and args.context:
+        parser.error("--context requires a full HTML report")
     try:
         data = json.loads(args.report.read_text(encoding="utf-8"))
-        result = document(data) if args.standalone else render(data)
-        print(result)
+        if args.output:
+            if args.output.suffix.lower() != ".html":
+                raise ValueError("--output needs a new .html file")
+            ctx = runtime.load_context(args.context, data)
+            result = document(data, ctx, interactive=True)
+            with args.output.open("x", encoding="utf-8") as f:
+                f.write(result)
+            print(args.output.resolve())
+        elif args.fragment:
+            print(render(data))
+        else:
+            print(document(data, runtime.load_context(args.context, data),
+                           interactive=not args.standalone))
     except (
         OSError,
         ValueError,

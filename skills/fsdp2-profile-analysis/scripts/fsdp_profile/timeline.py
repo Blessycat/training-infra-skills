@@ -79,7 +79,7 @@ def status(kind, percent):
         return "no_reference"
     if kind == "free":
         return "good" if percent < 3 else "attention"
-    return "good" if percent < 10 else ("attention" if percent > 20 else "observe")
+    return "good" if percent <= 10 else ("attention" if percent > 20 else "observe")
 
 
 def partition(compute, communication, start, end):

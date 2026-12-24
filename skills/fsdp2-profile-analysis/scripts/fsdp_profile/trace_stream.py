@@ -81,7 +81,6 @@ class Reader:
             self.take(",")
 
     def events(self):
-        self.distributed_info = None
         if self.peek() == "[":
             yield from self.array()
         else:
@@ -95,8 +94,6 @@ class Reader:
                 self.take(":")
                 if key == "traceEvents":
                     yield from self.array()
-                elif key == "distributedInfo":
-                    self.distributed_info = self.value()
                 else:
                     self.value()
                 if self.peek() == "}":

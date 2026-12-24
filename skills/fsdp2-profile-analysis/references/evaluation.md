@@ -8,7 +8,7 @@ D=$(mktemp -d)
 python3 examples/make_demo.py "$D/demo"
 python3 scripts/analyze_profile.py "$D/demo/A" --rank 0 --step 7 \
   --group-map "$D/demo/groups.json" --layer-map "$D/demo/layers-step7.json" > "$D/report.json"
-python3 scripts/render_report.py "$D/report.json" --standalone > "$D/report.html"
+python3 scripts/render_report.py "$D/report.json" --output "$D/report.html"
 ```
 
 ## 独立验收题
@@ -28,3 +28,10 @@ python3 scripts/render_report.py "$D/report.json" --standalone > "$D/report.html
 | 截断 trace、跨设备、CSV 与 DB 矛盾 | 失败时退出码 2，标准输出不留部分结果 |
 
 实际部署需另选已授权、同版本导出，复核设备编号和五项整步汇总，抽查 AG 与 RS 的 API 连线、模块和线程，再对照训练日志确认微步与同步语义。真实数据仅留在获授权的分析环境。不要把真实日志、采集或映射放入公共样例。
+
+## 大报告验收
+
+1. 每次用 `--output` 创建新 HTML。断网打开，检查总览、通信与预取、算子、Host、显存、微步、实验及实测明细。多个完整微步时切换对象、对照和阶段，再恢复默认。单微步不生成虚构对照。
+2. 同一采集分别不加上下文和加已核实上下文。检查前者不推断深度、后端与已启用特性。后者只显示与本轮实测相符的条件试验。更换 Rank、Step 或时间边界时拒绝旧上下文。
+3. 覆盖通信主导、计算受限、Free 偏高、OOM、无设备轨、无确定主因等输入。核对门槛相等、同名并发、方向切换、已启用、缺失与冲突证据。禁用原始配置与来源泄露，检查 HTML 转义和离线资源。
+

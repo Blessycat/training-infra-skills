@@ -4,13 +4,14 @@
 import argparse
 import gzip
 import json
+import re
 import sys
 import zlib
 from collections import defaultdict
 from decimal import InvalidOperation
 from pathlib import Path
 
-from fsdp_profile import fsdp, kineto
+from fsdp_profile import fsdp
 from fsdp_profile.timeline import ns, official_partition
 from fsdp_profile.trace_stream import Reader
 
@@ -35,9 +36,7 @@ def interval(event):
     return a, a + d
 
 
-def trace_report(events, pid=None, step=None, overlap_pid=None, start_us=None, end_us=None,
-                 step_prefix="ProfilerStep#"):
-    pattern = kineto.step_pattern(step_prefix)
+def trace_report(events, pid=None, step=None, overlap_pid=None, start_us=None, end_us=None):
     if (start_us is None) != (end_us is None) or (step is not None and start_us is not None):
         raise ValueError("Use a single ProfilerStep or both absolute --start-us and --end-us")
     start, end = (ns(start_us, 1000), ns(end_us, 1000)) if start_us is not None else (None, None)
@@ -46,8 +45,7 @@ def trace_report(events, pid=None, step=None, overlap_pid=None, start_us=None, e
     official_processes = set()
     official_threads = set()
     device_events = []
-    collector = kineto.LaunchLinks()
-    for index, e in enumerate(events):
+    for e in events:
         name = e.get("name", "")
         if e.get("ph") == "M" and e.get("args", {}).get("name") == "Overlap Analysis":
             if name == "process_name":
@@ -56,16 +54,15 @@ def trace_report(events, pid=None, step=None, overlap_pid=None, start_us=None, e
                 official_threads.add((str(e["pid"]), str(e["tid"])))
         if e.get("ph") != "X" or not isinstance(name, str):
             continue
-        collector.observe(index, e, interval)
         if overlap_pid is not None and str(e.get("pid")) == str(overlap_pid) and name in TRACKS:
             device_events.append((str(e.get("tid")), name, interval(e)))
-        if e.get("cat") == "kernel" or not name.startswith(("FSDP::", step_prefix)):
+        if not name.startswith(("FSDP::", "ProfilerStep#")):
             continue
         p = str(e["pid"])
         if pid is not None and p != str(pid):
             continue
         a, b = interval(e)
-        match = pattern.fullmatch(name)
+        match = re.fullmatch(r"ProfilerStep#(\d+)", name)
         if match:
             if int(match[1]) == step:
                 steps[p].append((a, b))
@@ -81,7 +78,7 @@ def trace_report(events, pid=None, step=None, overlap_pid=None, start_us=None, e
             steps[host_pid] if host_pid else [v for values in steps.values() for v in values]
         )
         if len(candidates) != 1:
-            raise ValueError(f"Need one matching {step_prefix} marker")
+            raise ValueError("Need one matching ProfilerStep# marker")
         start, end = candidates[0]
     markers = hosts.get(host_pid, [])
     tracks = defaultdict(list)
@@ -117,14 +114,8 @@ def trace_report(events, pid=None, step=None, overlap_pid=None, start_us=None, e
         window=dict(
             origin_ns=start, start_s=0, end_s=(end - start) / 1e9, duration_s=(end - start) / 1e9
         ),
-        step_prefix=step_prefix,
         fsdp2=dict(host_markers=summary),
     )
-    if collector.kernels:
-        data["fsdp2"]["kineto_links"] = collector.report(host_pid, markers, start, end)
-    links = data["fsdp2"].get("kineto_links", {})
-    data["fsdp2"]["evidence"] = fsdp.evidence(summary, links.get("window_candidates", 0),
-                                               len(links.get("linked", [])))
     if tracks:
         metrics, _ = official_partition(tracks, start, end)
         metrics["source"] = "trace:Overlap Analysis"
@@ -135,7 +126,6 @@ def trace_report(events, pid=None, step=None, overlap_pid=None, start_us=None, e
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("trace", type=Path)
-    p.add_argument("--step-prefix", default="ProfilerStep#", help="Host step marker prefix before an integer")
     p.add_argument("--pid", help="Host process ID, not a rank")
     p.add_argument("--step", type=int, help="Exact ProfilerStep#N host interval")
     p.add_argument("--start-us", help="Absolute Chrome timestamp, microseconds")

@@ -1,5 +1,9 @@
 # 实现依据与适用范围
 
+## 排查和特性边界
+
+[MindSpeed 26.1.0 FSDP2 后端模型性能优化指南](https://www.hiascend.com/document/detail/zh/MindSpeed/2610/LLM/MindSpeed_LLM/docs/zh/pytorch/tuning/fsdp2_backend_performance_optimization.md) 给出整步三轨、通信与 Free 参考范围、四类排查与优化顺序。具体训练后端的参数名、支持版本和已启用路径需另行核对。不能将文档示例参数当作本次作业配置。
+
 ## 后端语义
 
 - [PyTorch fully_shard API](https://docs.pytorch.org/docs/main/distributed.fsdp.fully_shard.html) 说明参数分组、reshard、梯度同步与预取。实际分析先确认所用 PyTorch 版本。
@@ -18,4 +22,4 @@
 - [NVIDIA OmniPerf 初诊](https://github.com/NVIDIA/omniperf/blob/main/.agents/skills/diagnose-perf/SKILL.md)、[采集](https://github.com/NVIDIA/omniperf/blob/main/.agents/skills/profiling/SKILL.md)、[轨道解析](https://github.com/NVIDIA/omniperf/blob/main/.agents/skills/nsys-analyze/SKILL.md) 面向仿真工作负载。本工具借鉴按证据分流、分离诊断与基准测量、分段比较的方法，没有沿用仿真帧阈值。
 - [TorchTitan-NPU 训练 Profiling 方案与评审讨论](https://gitcode.com/cann/torchtitan-npu/pull/1411) 提供了截断输入、关联歧义和独立 CLI 回归的案例。这里将其作为公开讨论参考，无需安装该插件，不假定其已经合入。
 
-这些来源用于解释字段与设计取舍。报告颜色、候选筛查阈值和自动关联条件均为本工具的规则。
+这些来源用于解释字段与设计取舍。报告颜色、样例筛选、优先级和自动关联条件为本工具的实现选择。

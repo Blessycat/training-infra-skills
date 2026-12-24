@@ -35,7 +35,8 @@ class MetricsTests(unittest.TestCase):
     def test_threshold_boundaries(self):
         for pct, expected in [
             (9.999, "good"),
-            (10, "observe"),
+            (10, "good"),
+            (10.001, "observe"),
             (20, "observe"),
             (20.001, "attention"),
         ]:

@@ -195,7 +195,7 @@ def demo_report(root):
         json.dumps(report, ensure_ascii=False, indent=2, allow_nan=False) + "\n", encoding="utf-8"
     )
     out = root / "report.html"
-    out.write_text(document(report), encoding="utf-8")
+    out.write_text(document(report, interactive=True), encoding="utf-8")
     print(out.resolve())
 
 

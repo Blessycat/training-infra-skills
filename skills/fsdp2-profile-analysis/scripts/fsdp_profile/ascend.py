@@ -89,6 +89,7 @@ def database(folder):
     db = sqlite3.connect(dbs[0].resolve().as_uri() + "?mode=ro", uri=True)
     db.execute("PRAGMA query_only=ON")
     db.execute("PRAGMA trusted_schema=OFF")
+    db.execute("PRAGMA temp_store=MEMORY")
     db.execute("BEGIN")
     return db
 
@@ -231,6 +232,7 @@ def inventory(root):
                         "COMMUNICATION_OP",
                     }
                     <= tables,
+                    "has_memory_counters": "NPU_OP_MEM" in tables or (folder / "memory_record.csv").is_file(),
                     "has_device_tasks": {"TASK", "COMPUTE_TASK_INFO"} <= tables,
                     "has_kernel_csv": (folder / "kernel_details.csv").is_file(),
                 }

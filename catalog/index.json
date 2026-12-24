@@ -88,8 +88,8 @@
     {
       "name": "fsdp2-profile-analysis",
       "domain": "performance",
-      "title": "FSDP2 训练性能分析",
-      "kind": "分片实现、Ascend Profiler 导出或 PyTorch Trace",
+      "title": "FSDP2 性能诊断与选型",
+      "kind": "Ascend Profiler 导出、整步 CSV 或 PyTorch Trace",
       "entry": "scripts/analyze_profile.py",
       "demo": {
         "path": "examples/make_demo.py",

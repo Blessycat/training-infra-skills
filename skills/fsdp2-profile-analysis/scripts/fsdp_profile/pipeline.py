@@ -2,7 +2,7 @@
 
 import collections
 
-from . import ascend_links, exposure, fsdp, timing, triage, windows
+from . import ascend_links, communication, exposure, fsdp, memory, signatures, timing, triage, windows, workload
 from .ascend import (
     bounds,
     comm_groups,
@@ -29,8 +29,6 @@ def analyze(
     try:
         steps = bounds(db)
         warnings = []
-        if not (folder / "kernel_details.csv").is_file():
-            warnings.append("No kernel_details.csv. Kernel hotspots unavailable.")
         if origin_ns is not None:
             origin, origin_source = origin_ns, "explicit --origin-ns"
         elif steps:
@@ -191,6 +189,16 @@ def analyze(
             ],
             "warnings": warnings,
         }
+        report["communication"] = communication.collect(
+            db, names, start, end,
+            clipped(tracks.get("COMM_NOT_OVERLAP_COMP", []), start, end),
+            launches=launches, stages=detail.get("segments", ()),
+        )
+        report["memory"] = memory.collect(db, names, folder, device, start, end)
+        report["workload"] = workload.collect(db, names, start, end, gaps)
+        signatures.enrich(db, names, start, end, report["workload"])
+        if not top and not report["workload"].get("operators"):
+            warnings.append("Device hotspots unavailable in selected window.")
         report["checks"] = triage.checks(report)
         return report
     finally:
